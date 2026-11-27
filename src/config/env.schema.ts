@@ -39,6 +39,10 @@ const TRUTHY_VALUES = ['1', 'true', 'yes', 'on'];
 export const GOOGLE_PARTIAL_CONFIG_MESSAGE =
   'GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET et GOOGLE_REDIRECT_URI doivent être renseignées ensemble, ou aucune';
 
+/** Refus d'un hub Djomy activé sans sa configuration complète (V24). */
+export const DJOMY_HUB_INCOMPLETE_CONFIG_MESSAGE =
+  'DJOMY_HUB_BASE_URL, DJOMY_HUB_APP_KEY et DJOMY_HUB_WEBHOOK_SECRET sont obligatoires quand DJOMY_HUB_ENABLED est activée';
+
 /** Nom par défaut du compte admin créé au démarrage si `ADMIN_NAME` est absente. */
 export const DEFAULT_ADMIN_NAME = 'Administrateur Zendou';
 
@@ -554,6 +558,34 @@ const baseEnvSchema = z.object({
     z.string().trim().optional(),
   ),
 
+  // ─── Hub de paiement Djomy (V24) ───
+
+  /**
+   * Interrupteur du paiement des packs par le hub Djomy. **Faux par défaut** :
+   * le circuit manuel (`topup-requests`) reste le seul proposé, et
+   * `GET /v1/billing/hub/methods` répond `enabled: false`. Activé, les trois
+   * variables suivantes sont obligatoires (voir le `refine` plus bas).
+   */
+  DJOMY_HUB_ENABLED: booleanFromEnv(false),
+  /** Base de l'API du hub, par exemple `http://localhost:3010` en local. */
+  DJOMY_HUB_BASE_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().url('doit être une URL absolue').optional(),
+  ),
+  /** Clé d'API du produit Zendou chez le hub (`X-App-Key`). Ne jamais la commiter. */
+  DJOMY_HUB_APP_KEY: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).optional(),
+  ),
+  /**
+   * Secret de signature des notifications du hub (`whsec_...`, en entier).
+   * Ne jamais le commiter.
+   */
+  DJOMY_HUB_WEBHOOK_SECRET: z.preprocess(
+    emptyToUndefined,
+    z.string().trim().min(1).optional(),
+  ),
+
   // ─── Adresse d'expédition de test (bac à sable, façon Resend) ───
 
   /**
@@ -862,7 +894,22 @@ export const envSchema = baseEnvSchema
     path: ['APP_BASE_URL'],
     message:
       'est obligatoire quand la connexion Google est configurée (destination du rappel)',
-  });
+  })
+  // V24 - un hub activé sans sa configuration complète proposerait un
+  // paiement qui échoue au premier clic, ou des notifications invérifiables.
+  .refine(
+    (env) =>
+      !env.DJOMY_HUB_ENABLED ||
+      Boolean(
+        env.DJOMY_HUB_BASE_URL &&
+        env.DJOMY_HUB_APP_KEY &&
+        env.DJOMY_HUB_WEBHOOK_SECRET,
+      ),
+    {
+      path: ['DJOMY_HUB_ENABLED'],
+      message: DJOMY_HUB_INCOMPLETE_CONFIG_MESSAGE,
+    },
+  );
 
 export type EnvConfig = z.infer<typeof envSchema>;
 

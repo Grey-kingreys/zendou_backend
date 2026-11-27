@@ -13,6 +13,7 @@ import {
   SMTP_TLS_CERTIFICATE_REQUIRED_MESSAGE,
 } from '../smtp/smtp-relay.constants';
 import {
+  DJOMY_HUB_INCOMPLETE_CONFIG_MESSAGE,
   GOOGLE_PARTIAL_CONFIG_MESSAGE,
   SMTP_PORT_25_REFUSED_MESSAGE,
   validateEnv,
@@ -692,5 +693,54 @@ describe('validateEnv - GOOGLE_* (B30)', () => {
     expect(() =>
       validateEnv({ ...BASE_ENV, ...GOOGLE, APP_BASE_URL: '' }),
     ).toThrow('APP_BASE_URL');
+  });
+});
+
+describe('validateEnv - DJOMY_HUB_* (V24)', () => {
+  const HUB = {
+    DJOMY_HUB_ENABLED: 'true',
+    DJOMY_HUB_BASE_URL: 'http://localhost:3010',
+    DJOMY_HUB_APP_KEY: 'cle-de-test',
+    DJOMY_HUB_WEBHOOK_SECRET: 'whsec_test',
+  };
+
+  it('éteint par défaut, sans rien exiger', () => {
+    const env = validateEnv({ ...BASE_ENV });
+    expect(env.DJOMY_HUB_ENABLED).toBe(false);
+    expect(env.DJOMY_HUB_APP_KEY).toBeUndefined();
+  });
+
+  it('activé avec les trois variables : accepté', () => {
+    const env = validateEnv({ ...BASE_ENV, ...HUB });
+    expect(env.DJOMY_HUB_ENABLED).toBe(true);
+    expect(env.DJOMY_HUB_BASE_URL).toBe(HUB.DJOMY_HUB_BASE_URL);
+  });
+
+  it.each([
+    'DJOMY_HUB_BASE_URL',
+    'DJOMY_HUB_APP_KEY',
+    'DJOMY_HUB_WEBHOOK_SECRET',
+  ])('activé sans %s : refus de démarrer', (missing) => {
+    expect(() => validateEnv({ ...BASE_ENV, ...HUB, [missing]: '' })).toThrow(
+      DJOMY_HUB_INCOMPLETE_CONFIG_MESSAGE,
+    );
+  });
+
+  it('éteint avec des variables vides : accepté', () => {
+    expect(
+      validateEnv({
+        ...BASE_ENV,
+        DJOMY_HUB_ENABLED: 'false',
+        DJOMY_HUB_BASE_URL: '',
+        DJOMY_HUB_APP_KEY: '',
+        DJOMY_HUB_WEBHOOK_SECRET: '',
+      }).DJOMY_HUB_ENABLED,
+    ).toBe(false);
+  });
+
+  it('DJOMY_HUB_BASE_URL relative refusée', () => {
+    expect(() =>
+      validateEnv({ ...BASE_ENV, ...HUB, DJOMY_HUB_BASE_URL: '/v1' }),
+    ).toThrow('DJOMY_HUB_BASE_URL');
   });
 });

@@ -2,7 +2,12 @@ import { ValidationPipe, type ValidationError } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { raw } from 'express';
 import helmet from 'helmet';
+import {
+  HUB_NOTIFICATION_MAX_BODY,
+  HUB_NOTIFICATIONS_PATH,
+} from './billing/hub/hub.constants';
 import { AllExceptionsFilter } from './common/http-exception.filter';
 import { DEFAULT_TRUST_PROXY_HOPS } from './rate-limit/rate-limit.constants';
 import { trustProxySetting } from './rate-limit/rate-limit.identity';
@@ -173,6 +178,16 @@ export function setupApp(
   app.setGlobalPrefix('v1', {
     exclude: ['health'],
   });
+
+  // Notifications du hub Djomy (V24) : la signature porte sur les octets
+  // reçus, le corps doit donc rester brut (`Buffer`). Posé AVANT le parseur
+  // JSON global et sur ce seul chemin : body-parser ignore un corps déjà lu,
+  // le JSON ne le touche donc plus, et toutes les autres routes restent en
+  // JSON parsé comme avant.
+  app.use(
+    HUB_NOTIFICATIONS_PATH,
+    raw({ type: () => true, limit: HUB_NOTIFICATION_MAX_BODY }),
+  );
 
   // La limite Express par défaut (100 Ko) est en deçà des 500 Ko autorisés
   // pour `html`/`text` sur `POST /v1/emails`.

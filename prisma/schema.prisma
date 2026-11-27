@@ -129,6 +129,7 @@ model User {
   emails          Email[]
   creditEntries   CreditEntry[]
   topUpRequests   TopUpRequest[]
+  hubOrders       HubOrder[]
 
   adminActionsPerformed AdminAction[] @relation("AdminActionsPerformed")
   adminActionsReceived  AdminAction[] @relation("AdminActionsReceived")
@@ -366,6 +367,76 @@ model TopUpRequest {
 
   @@index([userId, createdAt])
   @@index([status])
+}
+
+/// Statut Zendou d'une commande payée par le hub Djomy (V24). Ne passe `PAID`
+/// que par une notification `payment.completed` signée, jamais par une lecture.
+enum HubOrderStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
+
+/// Moyens de paiement proposés par le hub Djomy.
+enum HubPaymentMethod {
+  OM
+  MOMO
+  KULU
+  PAYCARD
+  SOUTRA_MONEY
+  CARD
+}
+
+/// Commande d'un pack de crédits payée par le hub Djomy (V24). `id` est
+/// l'`app_reference` envoyée au hub (cuid : 25 caractères `[a-z0-9]`, sous la
+/// limite de 59). Aucun numéro du payeur n'est conservé.
+model HubOrder {
+  id              String           @id @default(cuid())
+  userId          String
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  packId          String
+  credits         Int
+  amountGnf       Int
+  method          HubPaymentMethod
+  /// `hub_payment_id`, `null` tant que le hub ne l'a pas donné (502 à la création).
+  hubPaymentId    String?          @unique
+  status          HubOrderStatus   @default(PENDING)
+  /// Dernier statut connu chez le hub (`PENDING`, `SUCCESS`, `FAILED`...).
+  hubStatus       String?
+  redirectUrl     String?
+  otpRequired     Boolean          @default(false)
+  attempt         Int              @default(1)
+  failureReason   String?
+  retryAfter      DateTime?
+  /// Remboursement (option A) : crédits qui n'ont pas pu être repris faute de solde.
+  refundShortfall Int?
+  /// Dernière relecture du hub par `GET /v1/billing/orders/:id` (au plus toutes les 3 s).
+  lastHubReadAt   DateTime?
+  createdAt       DateTime         @default(now())
+  paidAt          DateTime?
+  updatedAt       DateTime         @updatedAt
+
+  @@index([userId, createdAt])
+}
+
+/// Notification reçue du hub Djomy (V24). `eventId` unique : c'est la
+/// déduplication exigée par le contrat du hub (une notification peut arriver
+/// plusieurs fois). Enregistrée même quand elle ne s'applique à rien
+/// (référence inconnue, montant ou devise différents).
+model HubNotificationEvent {
+  id           String   @id @default(cuid())
+  eventId      String   @unique
+  type         String
+  hubPaymentId String?
+  /// Commande visée (`app_reference`), `null` si la référence est inconnue.
+  orderId      String?
+  occurredAt   DateTime?
+  receivedAt   DateTime @default(now())
+  /// Corps JSON reçu (le hub n'y met jamais de numéro du payeur).
+  payload      Json
+
+  @@index([orderId])
 }
 
 enum AdminActionType {

@@ -4,6 +4,13 @@ import { TopUpMethod } from '@prisma/client';
 export const CREDIT_REASON_TOPUP = 'TOPUP';
 
 /**
+ * Valeur inscrite dans `CreditEntry.reason` (delta négatif) quand le hub
+ * Djomy notifie le remboursement d'un pack payé (V24, option A) : les
+ * crédits du pack sont repris, plafonnés au solde du moment.
+ */
+export const CREDIT_REASON_TOPUP_REFUND = 'TOPUP_REFUND';
+
+/**
  * Valeur inscrite dans `CreditEntry.reason` lors de l'octroi du crédit de
  * bienvenue, à la confirmation de l'adresse email.
  *
