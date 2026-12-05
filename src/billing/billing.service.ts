@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { TopUpMethod, TopUpStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service';
+import { CREDIT_REASON_SEND_REFUND } from '../emails/emails.constants';
 import { CREDIT_PACKS, findPack, type CreditPack } from './packs';
 import {
   CREDIT_REASON_TOPUP,
@@ -74,11 +75,13 @@ export class BillingService {
    * réel), celle d'un crédit offert est ouverte (tout le reste — crédit de
    * bienvenue, avoir admin, et tout futur motif gratuit). Un nouveau motif de
    * crédit gratuit tombe ainsi du bon côté par défaut, sans devoir être ajouté
-   * à une liste d'exclusion au cas par cas. Identité conservée :
+   * à une liste d'exclusion au cas par cas. Seule exception (V25) :
+   * `SEND_REFUND` n'est ni acheté ni offert, il réduit `totalConsumed`.
+   * Identité conservée :
    * `balance = totalPurchased + totalGifted - totalConsumed`.
    */
   async getBalance(userId: string): Promise<BalanceSummary> {
-    const [total, purchased, gifted, consumed] = await Promise.all([
+    const [total, purchased, gifted, debits, refunds] = await Promise.all([
       this.prisma.creditEntry.aggregate({
         where: { userId },
         _sum: { delta: true },
@@ -91,16 +94,27 @@ export class BillingService {
         },
         _sum: { delta: true },
       }),
+      // Offert = tout crédit positif qui n'est ni un achat ni un
+      // remboursement d'envoi (un remboursement rend un crédit consommé, il
+      // n'en offre aucun).
       this.prisma.creditEntry.aggregate({
         where: {
           userId,
           delta: { gt: 0 },
-          reason: { not: CREDIT_REASON_TOPUP },
+          reason: { notIn: [CREDIT_REASON_TOPUP, CREDIT_REASON_SEND_REFUND] },
         },
         _sum: { delta: true },
       }),
       this.prisma.creditEntry.aggregate({
         where: { userId, delta: { lt: 0 } },
+        _sum: { delta: true },
+      }),
+      this.prisma.creditEntry.aggregate({
+        where: {
+          userId,
+          delta: { gt: 0 },
+          reason: CREDIT_REASON_SEND_REFUND,
+        },
         _sum: { delta: true },
       }),
     ]);
@@ -109,7 +123,9 @@ export class BillingService {
       balance: total._sum.delta ?? 0,
       totalPurchased: purchased._sum.delta ?? 0,
       totalGifted: gifted._sum.delta ?? 0,
-      totalConsumed: Math.abs(consumed._sum.delta ?? 0),
+      // Consommé net : débits moins envois remboursés.
+      totalConsumed:
+        Math.abs(debits._sum.delta ?? 0) - (refunds._sum.delta ?? 0),
     };
   }
 

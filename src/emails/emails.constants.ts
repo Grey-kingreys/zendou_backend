@@ -43,6 +43,15 @@ export const CREDITS_PER_EMAIL = 1;
 export const CREDIT_REASON_SEND = 'SEND';
 
 /**
+ * Valeur inscrite dans `CreditEntry.reason` (delta +1, `reference` = `publicId`
+ * de l'email) quand un envoi facturé échoue définitivement de notre côté
+ * (`FAILED`). Au plus un par email. Ni crédit acheté ni crédit offert : il
+ * réduit le « consommé » (voir `BillingService.getBalance`). REJECTED, BOUNCED
+ * et COMPLAINED ne sont jamais remboursés.
+ */
+export const CREDIT_REASON_SEND_REFUND = 'SEND_REFUND';
+
+/**
  * Alerte de solde bas : le solde passe sous cette part du solde atteint juste
  * après le dernier crédit positif (recharge, crédit offert, bonus)...
  */

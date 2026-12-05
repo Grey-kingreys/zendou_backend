@@ -419,6 +419,19 @@ describe('Notifications du hub Djomy (câblage réel)', () => {
     expect(prisma.balance('user_1')).toBe(0);
   });
 
+  it('refunded : verrou de la commande, puis verrou du compte, puis lecture du plafond (V25)', async () => {
+    await deliver(notification());
+    prisma.lockLog.length = 0;
+
+    await deliver(refunded());
+
+    expect(prisma.lockLog).toEqual([
+      'order:ord1',
+      'user:user_1',
+      'balance:user_1',
+    ]);
+  });
+
   it('refunded avec solde insuffisant : plafonné au solde, écart gardé et journalisé', async () => {
     await deliver(notification());
     // 11 000 crédits déjà consommés : il en reste 4 000.

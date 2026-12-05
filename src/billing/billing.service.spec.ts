@@ -14,7 +14,10 @@ import {
   PACK_NOT_PURCHASABLE_MESSAGE,
 } from './billing.constants';
 import { CREDIT_REASON_ADMIN_GRANT } from '../admin';
-import { CREDIT_REASON_SEND } from '../emails/emails.constants';
+import {
+  CREDIT_REASON_SEND,
+  CREDIT_REASON_SEND_REFUND,
+} from '../emails/emails.constants';
 
 /**
  * Reproduit le filtrage de `Prisma.creditEntry.aggregate` sur un ledger en
@@ -33,7 +36,7 @@ function fakeAggregateOver(
     where: {
       userId: string;
       delta?: { gt?: number; lt?: number };
-      reason?: string | { not: string };
+      reason?: string | { not: string } | { notIn: string[] };
     };
   }) => {
     const rows = ledger.filter((row) => {
@@ -47,6 +50,8 @@ function fakeAggregateOver(
       if (where.reason !== undefined) {
         if (typeof where.reason === 'string') {
           if (row.reason !== where.reason) return false;
+        } else if ('notIn' in where.reason) {
+          if (where.reason.notIn.includes(row.reason)) return false;
         } else if (row.reason === where.reason.not) {
           return false;
         }
@@ -88,7 +93,7 @@ function dtoWith(
   overrides: Partial<CreateTopUpRequestDto> = {},
 ): CreateTopUpRequestDto {
   return {
-    packId: 'starter',
+    packId: 'pack-15000',
     method: TopUpMethod.ORANGE_MONEY,
     phoneNumber: '+224 622 00 11 22',
     transactionRef: 'OM-123456',
@@ -141,7 +146,8 @@ describe('BillingService', () => {
         .mockResolvedValueOnce({ _sum: { delta: 15 } }) // total
         .mockResolvedValueOnce({ _sum: { delta: 25 } }) // purchased (delta > 0, reason == TOPUP)
         .mockResolvedValueOnce({ _sum: { delta: 0 } }) // gifted (delta > 0, reason != TOPUP)
-        .mockResolvedValueOnce({ _sum: { delta: -10 } }); // consumed (delta < 0)
+        .mockResolvedValueOnce({ _sum: { delta: -10 } }) // debits (delta < 0)
+        .mockResolvedValueOnce({ _sum: { delta: 0 } }); // SEND_REFUND
 
       const result = await service.getBalance('user_1');
 
@@ -167,7 +173,7 @@ describe('BillingService', () => {
         where: {
           userId: 'user_1',
           delta: { gt: 0 },
-          reason: { not: CREDIT_REASON_TOPUP },
+          reason: { notIn: [CREDIT_REASON_TOPUP, CREDIT_REASON_SEND_REFUND] },
         },
         _sum: { delta: true },
       });
@@ -295,6 +301,37 @@ describe('BillingService', () => {
     });
   });
 
+  describe('getBalance - SEND_REFUND (V25)', () => {
+    it('counts a refund as neither purchased nor gifted: it reduces totalConsumed, the identity holds', async () => {
+      aggregate.mockImplementation(
+        fakeAggregateOver([
+          { userId: 'user_1', delta: 500, reason: CREDIT_REASON_TOPUP },
+          {
+            userId: 'user_1',
+            delta: 1000,
+            reason: CREDIT_REASON_WELCOME_BONUS,
+          },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: 1, reason: CREDIT_REASON_SEND_REFUND },
+        ]),
+      );
+
+      const result = await service.getBalance('user_1');
+
+      expect(result).toEqual({
+        balance: 1498,
+        totalPurchased: 500,
+        totalGifted: 1000,
+        totalConsumed: 2,
+      });
+      expect(result.balance).toBe(
+        result.totalPurchased + result.totalGifted - result.totalConsumed,
+      );
+    });
+  });
+
   describe('listEntries', () => {
     it('applies default pagination (page 1, limit 25) scoped to the current user, newest first', async () => {
       findMany.mockResolvedValue([]);
@@ -354,13 +391,26 @@ describe('BillingService', () => {
 
       const decouverte = packs.find((pack) => pack.id === 'decouverte');
       const starter = packs.find((pack) => pack.id === 'starter');
+      const pack5000 = packs.find((pack) => pack.id === 'pack-5000');
 
-      expect(decouverte).toMatchObject({ purchasable: false, credits: 1_000 });
-      expect(starter).toMatchObject({
+      expect(decouverte).toMatchObject({
+        purchasable: false,
+        legacy: false,
+        credits: 1_000,
+      });
+      expect(pack5000).toMatchObject({
         purchasable: true,
+        legacy: false,
+        credits: 1_000,
+        amountGnf: 5_000,
+      });
+      expect(starter).toMatchObject({
+        purchasable: false,
+        legacy: true,
         credits: 15_000,
         amountGnf: 50_000,
       });
+      expect(packs).toHaveLength(8);
     });
   });
 
@@ -473,6 +523,19 @@ describe('BillingService', () => {
       expect(create).not.toHaveBeenCalled();
     });
 
+    it.each(['starter', 'growth'])(
+      'rejects the legacy pack %s with a 400',
+      async (packId) => {
+        await expect(
+          service.createTopUpRequest('user_1', dtoWith({ packId })),
+        ).rejects.toThrow(
+          new BadRequestException(PACK_NOT_PURCHASABLE_MESSAGE),
+        );
+
+        expect(create).not.toHaveBeenCalled();
+      },
+    );
+
     it('rejects a non-purchasable pack with a 400', async () => {
       await expect(
         service.createTopUpRequest('user_1', dtoWith({ packId: 'decouverte' })),
@@ -522,14 +585,17 @@ describe('BillingService', () => {
 
       // Le body tente de mentir sur credits/amountGnf : ce ne sont même pas
       // des champs du DTO, donc impossibles à faire passer par la requête.
-      await service.createTopUpRequest('user_1', dtoWith({ packId: 'growth' }));
+      await service.createTopUpRequest(
+        'user_1',
+        dtoWith({ packId: 'pack-30000' }),
+      );
 
       expect(create).toHaveBeenCalledWith({
         data: {
           userId: 'user_1',
-          packId: 'growth',
-          credits: 30_000,
-          amountGnf: 90_000,
+          packId: 'pack-30000',
+          credits: 9_000,
+          amountGnf: 30_000,
           method: TopUpMethod.ORANGE_MONEY,
           phoneNumber: '+224 622 00 11 22',
           transactionRef: 'OM-123456',

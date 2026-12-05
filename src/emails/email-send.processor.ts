@@ -5,7 +5,13 @@ import type { Job } from 'bullmq';
 import { PrismaService } from '../prisma/prisma.service';
 import { EMAIL_SEND_QUEUE } from '../queues/queues';
 import { ReputationService } from '../reputation';
-import { ERROR_MESSAGE_MAX_LENGTH } from './emails.constants';
+import { lockUserLedger } from '../billing/credit-ledger-lock';
+import {
+  CREDIT_REASON_SEND,
+  CREDIT_REASON_SEND_REFUND,
+  CREDITS_PER_EMAIL,
+  ERROR_MESSAGE_MAX_LENGTH,
+} from './emails.constants';
 import type { EmailSendJobData } from './emails.types';
 import {
   SES_SEND_DRIVER,
@@ -181,14 +187,66 @@ export class EmailSendProcessor extends WorkerHost {
     }
   }
 
+  /**
+   * Passe l'email à `FAILED` et rembourse son crédit, dans UNE transaction.
+   *
+   * Le remboursement n'existe que si l'envoi a été débité (une ligne `SEND`
+   * pour ce `publicId` : les envois système ne le sont pas) et au plus une
+   * fois (aucun `SEND_REFUND` existant). L'unicité est tenue sous le verrou de
+   * la ligne `User` : deux `markFailed` concurrents sur le même email se
+   * sérialisent, le second voit le remboursement du premier.
+   */
   private async markFailed(emailId: string, error: unknown): Promise<void> {
-    await this.prisma.email.update({
+    const email = await this.prisma.email.findUnique({
       where: { id: emailId },
-      data: {
-        status: EmailStatus.FAILED,
-        errorMessage: describeError(error).slice(0, ERROR_MESSAGE_MAX_LENGTH),
-        lastEventAt: new Date(),
-      },
+      select: { publicId: true, userId: true },
+    });
+
+    if (!email) {
+      return;
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await lockUserLedger(tx, email.userId);
+
+      await tx.email.update({
+        where: { id: emailId },
+        data: {
+          status: EmailStatus.FAILED,
+          errorMessage: describeError(error).slice(0, ERROR_MESSAGE_MAX_LENGTH),
+          lastEventAt: new Date(),
+        },
+      });
+
+      const [debit, refund] = await Promise.all([
+        tx.creditEntry.findFirst({
+          where: {
+            userId: email.userId,
+            reason: CREDIT_REASON_SEND,
+            reference: email.publicId,
+          },
+          select: { id: true },
+        }),
+        tx.creditEntry.findFirst({
+          where: {
+            userId: email.userId,
+            reason: CREDIT_REASON_SEND_REFUND,
+            reference: email.publicId,
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (debit && !refund) {
+        await tx.creditEntry.create({
+          data: {
+            userId: email.userId,
+            delta: CREDITS_PER_EMAIL,
+            reason: CREDIT_REASON_SEND_REFUND,
+            reference: email.publicId,
+          },
+        });
+      }
     });
   }
 }

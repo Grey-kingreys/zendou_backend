@@ -220,6 +220,9 @@ class FakeStore {
     }),
   };
 
+  /** Verrou `User ... FOR UPDATE` : sans objet sur un magasin mono-fil. */
+  readonly $queryRaw = jest.fn(() => Promise.resolve([]));
+
   readonly $transaction = jest.fn(
     (run: (tx: FakeStore) => Promise<unknown>): Promise<unknown> => run(this),
   );

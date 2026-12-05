@@ -118,6 +118,7 @@ describe('EmailsService', () => {
     creditEntry,
     email,
     user,
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
 
@@ -329,8 +330,8 @@ describe('EmailsService', () => {
       await sendAsKey(service, USER_ID, dtoWith());
       await flush();
 
-      // assertSufficientCredits + la somme jusqu'au dernier crédit, rien de plus.
-      expect(creditEntry.aggregate).toHaveBeenCalledTimes(2);
+      // Contrôle anticipé + solde sous verrou (V25) + somme jusqu'au dernier crédit.
+      expect(creditEntry.aggregate).toHaveBeenCalledTimes(3);
       expect(creditEntry.findFirst).toHaveBeenCalledTimes(1);
       // Compte (assertAccountMaySend) et quota seulement : pas de relecture pour l'alerte.
       expect(user.findUnique).toHaveBeenCalledTimes(2);
@@ -347,8 +348,8 @@ describe('EmailsService', () => {
       await sendAsKey(service, USER_ID, dtoWith());
       await flush();
 
-      // Seule la somme d'assertSufficientCredits.
-      expect(creditEntry.aggregate).toHaveBeenCalledTimes(1);
+      // Contrôle anticipé + solde sous verrou (V25), aucune somme de plus.
+      expect(creditEntry.aggregate).toHaveBeenCalledTimes(2);
     });
 
     it('relit le solde exact avant d’alerter : un crédit arrivé entre-temps annule l’alerte', async () => {
@@ -371,6 +372,23 @@ describe('EmailsService', () => {
       await flush();
 
       expect(sendSystem).not.toHaveBeenCalled();
+    });
+
+    it('ne prend pas un remboursement d’envoi pour le dernier crédit reçu (il ne réarme pas l’alerte)', async () => {
+      givenLedger({ afterCredit: 1000, current: 80, alertSentAt: null });
+
+      await sendAsKey(service, USER_ID, dtoWith());
+      await flush();
+
+      expect(creditEntry.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: USER_ID,
+            delta: { gt: 0 },
+            reason: { not: 'SEND_REFUND' },
+          },
+        }),
+      );
     });
 
     it('ne fait rien sans aucun crédit positif', async () => {
@@ -1121,6 +1139,53 @@ describe('EmailsService', () => {
     });
   });
 
+  describe('solde jamais négatif : contrôle sous verrou (V25)', () => {
+    it('prend le verrou du compte, relit le solde dans la transaction, puis débite', async () => {
+      await sendAsKey(service, USER_ID, dtoWith());
+
+      const lockOrder = prisma.$queryRaw.mock.invocationCallOrder[0];
+      // 1er aggregate : contrôle anticipé ; 2e : relecture sous verrou.
+      expect(creditEntry.aggregate.mock.invocationCallOrder[1]).toBeGreaterThan(
+        lockOrder,
+      );
+      expect(creditEntry.create.mock.invocationCallOrder[0]).toBeGreaterThan(
+        creditEntry.aggregate.mock.invocationCallOrder[1],
+      );
+      expect(prisma.$queryRaw).toHaveBeenCalledTimes(1);
+      const [strings, userId] = prisma.$queryRaw.mock.calls[0] as [
+        TemplateStringsArray,
+        string,
+      ];
+      expect(strings.join('?')).toContain('FROM "User"');
+      expect(strings.join('?')).toContain('FOR UPDATE');
+      expect(userId).toBe(USER_ID);
+    });
+
+    it('refuse en 402 (même code, même message) quand un envoi concurrent a pris le dernier crédit entre le contrôle anticipé et le verrou', async () => {
+      creditEntry.aggregate
+        .mockResolvedValueOnce({ _sum: { delta: 1 } }) // contrôle anticipé
+        .mockResolvedValueOnce({ _sum: { delta: 0 } }); // sous verrou
+
+      const body = await sendAsKey(service, USER_ID, dtoWith()).then(
+        () => {
+          throw new Error('aurait dû être refusé');
+        },
+        (error: HttpException) => ({
+          status: error.getStatus(),
+          response: error.getResponse(),
+        }),
+      );
+
+      expect(body.status).toBe(HttpStatus.PAYMENT_REQUIRED);
+      expect(body.response).toMatchObject({
+        code: 'INSUFFICIENT_CREDITS',
+        message: INSUFFICIENT_CREDITS_MESSAGE,
+      });
+      expect(creditEntry.create).not.toHaveBeenCalled();
+      expect(queue.add).not.toHaveBeenCalled();
+    });
+  });
+
   describe('credits', () => {
     it('refuses with a 402 when the balance is empty', async () => {
       creditEntry.aggregate.mockResolvedValue({ _sum: { delta: 0 } });
@@ -1300,6 +1365,7 @@ describe('EmailsService - expéditeur, adresse de réponse et codes de refus (E1
     creditEntry,
     email,
     user,
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
 

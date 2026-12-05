@@ -216,6 +216,7 @@ export class HubInMemoryPrisma {
     }: {
       where: { userId: string };
     }): Promise<{ _sum: { delta: number | null } }> => {
+      this.lockLog.push(`balance:${where.userId}`);
       const entries = this.credits.filter(
         (entry) => entry.userId === where.userId,
       );
@@ -227,12 +228,23 @@ export class HubInMemoryPrisma {
     },
   };
 
-  /** `SELECT "id" FROM "HubOrder" WHERE "id" = $1 FOR UPDATE`. */
+  /**
+   * Journal des verrous et lectures de solde, dans l'ordre : `order:<id>`,
+   * `user:<id>` (verrou du compte, V25), `balance:<id>` (lecture du solde).
+   */
+  readonly lockLog: string[] = [];
+
+  /** `SELECT "id" FROM "HubOrder"|"User" WHERE "id" = $1 FOR UPDATE`. */
   $queryRaw = (
-    _strings: TemplateStringsArray,
+    strings: TemplateStringsArray,
     ...values: unknown[]
   ): Promise<{ id: string }[]> => {
     const id = values[0];
+    if (strings.join('?').includes('"User"')) {
+      this.lockLog.push(`user:${String(id)}`);
+      return Promise.resolve([{ id: String(id) }]);
+    }
+    this.lockLog.push(`order:${String(id)}`);
     return Promise.resolve(
       typeof id === 'string' && this.orders.has(id) ? [{ id }] : [],
     );

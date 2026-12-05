@@ -18,6 +18,8 @@ export interface CreditPack {
   amountGnf: number;
   /** Un pack non achetable est seulement informatif (ex. offre découverte). */
   purchasable: boolean;
+  /** Pack historique (V25) : jamais proposé, seulement libellé dans l'historique. */
+  legacy: boolean;
 }
 
 export const CREDIT_PACKS: readonly CreditPack[] = [
@@ -27,20 +29,65 @@ export const CREDIT_PACKS: readonly CreditPack[] = [
     credits: 1_000,
     amountGnf: 0,
     purchasable: false,
+    legacy: false,
   },
+  {
+    id: 'pack-5000',
+    label: '5 000 GNF',
+    credits: 1_000,
+    amountGnf: 5_000,
+    purchasable: true,
+    legacy: false,
+  },
+  {
+    id: 'pack-10000',
+    label: '10 000 GNF',
+    credits: 2_500,
+    amountGnf: 10_000,
+    purchasable: true,
+    legacy: false,
+  },
+  {
+    id: 'pack-15000',
+    label: '15 000 GNF',
+    credits: 4_000,
+    amountGnf: 15_000,
+    purchasable: true,
+    legacy: false,
+  },
+  {
+    id: 'pack-30000',
+    label: '30 000 GNF',
+    credits: 9_000,
+    amountGnf: 30_000,
+    purchasable: true,
+    legacy: false,
+  },
+  {
+    id: 'pack-50000',
+    label: '50 000 GNF',
+    credits: 16_500,
+    amountGnf: 50_000,
+    purchasable: true,
+    legacy: false,
+  },
+  // Packs historiques (avant V25) : retirés de la vente, gardés pour libeller
+  // les anciennes commandes et demandes de recharge.
   {
     id: 'starter',
     label: 'Starter',
     credits: 15_000,
     amountGnf: 50_000,
-    purchasable: true,
+    purchasable: false,
+    legacy: true,
   },
   {
     id: 'growth',
     label: 'Growth',
     credits: 30_000,
     amountGnf: 90_000,
-    purchasable: true,
+    purchasable: false,
+    legacy: true,
   },
 ];
 

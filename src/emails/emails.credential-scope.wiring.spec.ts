@@ -48,6 +48,7 @@ const prisma = {
   suppression: { findFirst: jest.fn() },
   creditEntry: { aggregate: jest.fn(), create: jest.fn() },
   email: { create: jest.fn(), count: jest.fn() },
+  $queryRaw: jest.fn().mockResolvedValue([]),
   $transaction: jest.fn(),
 };
 const queue = { add: jest.fn() };

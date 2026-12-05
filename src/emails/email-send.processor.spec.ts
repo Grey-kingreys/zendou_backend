@@ -44,7 +44,42 @@ describe('EmailSendProcessor', () => {
 
   const email = { findUnique: jest.fn(), update: jest.fn() };
   const suppression = { findFirst: jest.fn() };
-  const prisma = { email, suppression };
+  /** Grand livre en mémoire : `findFirst` filtre réellement sur motif et référence. */
+  let ledger: {
+    userId: string;
+    delta: number;
+    reason: string;
+    reference: string;
+  }[];
+  const creditEntry = {
+    findFirst: jest.fn(
+      ({
+        where,
+      }: {
+        where: { userId: string; reason: string; reference: string };
+      }) =>
+        Promise.resolve(
+          ledger.find(
+            (row) =>
+              row.userId === where.userId &&
+              row.reason === where.reason &&
+              row.reference === where.reference,
+          ) ?? null,
+        ),
+    ),
+    create: jest.fn(({ data }: { data: (typeof ledger)[number] }) => {
+      ledger.push(data);
+      return Promise.resolve(data);
+    }),
+  };
+  const queryRaw = jest.fn().mockResolvedValue([]);
+  const prisma = {
+    email,
+    suppression,
+    creditEntry,
+    $queryRaw: queryRaw,
+    $transaction: jest.fn(),
+  };
   const driver = { send: jest.fn() };
   const reputation = { recomputeDailyLimit: jest.fn() };
 
@@ -61,6 +96,17 @@ describe('EmailSendProcessor', () => {
   beforeEach(async () => {
     jest.clearAllMocks();
     capturedUpdates = [];
+    prisma.$transaction.mockImplementation(
+      (run: (tx: typeof prisma) => Promise<unknown>) => run(prisma),
+    );
+    ledger = [
+      {
+        userId: 'user_1',
+        delta: -1,
+        reason: 'SEND',
+        reference: storedEmail.publicId,
+      },
+    ];
 
     email.findUnique.mockResolvedValue({ ...storedEmail });
     email.update.mockImplementation((args: EmailUpdateArgs) => {
@@ -233,6 +279,87 @@ describe('EmailSendProcessor', () => {
     expect(lastUpdate().data).toMatchObject({
       status: EmailStatus.FAILED,
       errorMessage: 'MessageRejected: Email address is not verified',
+    });
+  });
+
+  describe('remboursement d’un envoi FAILED (V25)', () => {
+    const refunds = () => ledger.filter((row) => row.reason === 'SEND_REFUND');
+    const permanent = () =>
+      driver.send.mockRejectedValue(new SesSendError('PERMANENT', 'rejeté'));
+
+    it('rembourse un crédit (+1, référence = publicId) dans la transaction qui passe l’email à FAILED', async () => {
+      permanent();
+
+      await processor.process(jobFor());
+
+      expect(refunds()).toEqual([
+        {
+          userId: 'user_1',
+          delta: 1,
+          reason: 'SEND_REFUND',
+          reference: storedEmail.publicId,
+        },
+      ]);
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(lastUpdate().data).toMatchObject({ status: EmailStatus.FAILED });
+    });
+
+    it('prend le verrou du compte avant d’écrire', async () => {
+      permanent();
+
+      await processor.process(jobFor());
+
+      expect(queryRaw).toHaveBeenCalledTimes(1);
+      expect(queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        email.update.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('ne rembourse pas un envoi jamais débité (envoi système)', async () => {
+      ledger = [];
+      permanent();
+
+      await processor.process(jobFor());
+
+      expect(refunds()).toHaveLength(0);
+      expect(lastUpdate().data).toMatchObject({ status: EmailStatus.FAILED });
+    });
+
+    it('rembourse au plus une fois : markFailed rejoué par onFailed ne crée pas de second remboursement', async () => {
+      permanent();
+
+      await processor.process(jobFor());
+      await processor.onFailed(
+        jobFor({}, { attemptsMade: SEND_JOB_ATTEMPTS }),
+        new Error('timeout'),
+      );
+
+      expect(refunds()).toHaveLength(1);
+    });
+
+    it('rembourse aussi quand les tentatives sont épuisées (onFailed)', async () => {
+      await processor.onFailed(
+        jobFor({}, { attemptsMade: SEND_JOB_ATTEMPTS }),
+        new Error('timeout'),
+      );
+
+      expect(refunds()).toHaveLength(1);
+    });
+
+    it('ne rembourse pas un échec transitoire encore à rejouer', async () => {
+      driver.send.mockRejectedValue(new SesSendError('TRANSIENT', 'lent'));
+
+      await expect(processor.process(jobFor())).rejects.toBeDefined();
+
+      expect(refunds()).toHaveLength(0);
+    });
+
+    it('ne rembourse pas un email bloqué par la liste de suppression (SUPPRESSED reste facturé)', async () => {
+      suppression.findFirst.mockResolvedValue({ id: 's1' });
+
+      await processor.process(jobFor());
+
+      expect(refunds()).toHaveLength(0);
     });
   });
 
