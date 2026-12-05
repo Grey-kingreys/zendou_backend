@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { hashApiKey } from '../api-keys/api-key.utils';
+import { generateApiKey, hashApiKey } from '../api-keys/api-key.utils';
 import { SESSION_COOKIE_NAME } from '../auth/auth.constants';
 import type { SessionService } from '../auth/session.service';
 import { RateLimitTrackerService } from './rate-limit-tracker.service';
@@ -226,9 +226,44 @@ describe('RateLimitTrackerService', () => {
       });
     });
 
+    it('résout une clé de 40 caractères (émise avant E3) vers son propriétaire, avec lecture en base', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-old', revokedAt: null });
+
+      await expect(
+        withKeyLookup().resolvePrimary(
+          {
+            ip: '41.66.10.5',
+            headers: { authorization: `Bearer zd_live_${'k'.repeat(40)}` },
+          },
+          TRACKER_KIND.USER,
+        ),
+      ).resolves.toBe('user:user-old');
+      expect(findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('résout 200 clés issues de la vraie generateApiKey()', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-gen', revokedAt: null });
+      const tracker = withKeyLookup();
+
+      for (let index = 0; index < 200; index += 1) {
+        await expect(
+          tracker.resolvePrimary(
+            {
+              ip: '41.66.10.5',
+              headers: { authorization: `Bearer ${generateApiKey().key}` },
+            },
+            TRACKER_KIND.USER,
+          ),
+        ).resolves.toBe('user:user-gen');
+      }
+      expect(findUnique).toHaveBeenCalledTimes(200);
+    });
+
     it.each([
       ['mauvais préfixe', `zd_test_${'k'.repeat(43)}`],
       ['trop courte', 'zd_live_abc'],
+      ['41 caractères', `zd_live_${'k'.repeat(41)}`],
+      ['42 caractères', `zd_live_${'k'.repeat(42)}`],
       ['trop longue', `zd_live_${'k'.repeat(44)}`],
       ['caractères hors alphabet', `zd_live_${'k'.repeat(42)}!`],
       ['sans forme de clé', 'n-importe-quoi'],

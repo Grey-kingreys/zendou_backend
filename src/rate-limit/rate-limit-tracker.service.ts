@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import {
   API_KEY_PREFIX,
   extractBearerToken,
+  LEGACY_RANDOM_PART_LENGTH,
   RANDOM_PART_LENGTH,
 } from '../api-keys/api-key.utils';
 import { SecretHashingService } from '../api-keys/secret-hashing.service';
@@ -18,6 +19,14 @@ import {
 import type { RateLimitRequest, TrackerKind } from './rate-limit.types';
 
 /**
+ * Forme d'une clé API : préfixe réel puis partie aléatoire de 43 caractères
+ * (depuis E3) ou de 40 (clés antérieures, toujours acceptées par le garde).
+ */
+const API_KEY_SHAPE = new RegExp(
+  `^${API_KEY_PREFIX}[0-9A-Za-z]{${RANDOM_PART_LENGTH}}$|^${API_KEY_PREFIX}[0-9A-Za-z]{${LEGACY_RANDOM_PART_LENGTH}}$`,
+);
+
+/**
  * Choisit l'identifiant sur lequel une requête est comptée.
  *
  * Ce service tourne dans le garde **global**, donc avant `SessionAuthGuard`
@@ -27,11 +36,6 @@ import type { RateLimitRequest, TrackerKind } from './rate-limit.types';
  * privilégie malgré tout les valeurs déjà posées si elles existent, pour
  * rester correct si l'ordre des gardes changeait un jour.
  */
-/** Forme d'une clé API : préfixe réel et partie aléatoire de longueur fixe. */
-const API_KEY_SHAPE = new RegExp(
-  `^${API_KEY_PREFIX}[0-9A-Za-z]{${RANDOM_PART_LENGTH}}$`,
-);
-
 @Injectable()
 export class RateLimitTrackerService {
   private readonly logger = new Logger(RateLimitTrackerService.name);
