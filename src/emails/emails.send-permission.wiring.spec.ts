@@ -5,6 +5,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Test, TestingModule } from '@nestjs/testing';
 import { CredentialDomainScope, UserRole, UserStatus } from '@prisma/client';
 import request from 'supertest';
+import { API_KEY_FAILURE_KEY_PREFIX } from '../api-keys/api-keys.constants';
 import { SESSION_REDIS } from '../auth';
 import { AllExceptionsFilter } from '../common/http-exception.filter';
 import { PrismaService } from '../prisma/prisma.service';
@@ -16,10 +17,16 @@ import { EmailsModule } from './emails.module';
 
 /** Double de `ioredis` pour le compteur d'échecs : jamais bloquant ici. */
 class FakeThrottleRedis {
+  /** Clés de compteur vues par le script Lua, dans l'ordre. */
+  readonly keys: string[] = [];
+
   defineCommand(name: string): void {
-    (this as unknown as Record<string, unknown>)[name] = (): Promise<
-      [number, number, number, number]
-    > => Promise.resolve([1, 60_000, 0, 0]);
+    (this as unknown as Record<string, unknown>)[name] = (
+      hitsKey: string,
+    ): Promise<[number, number, number, number]> => {
+      this.keys.push(hitsKey);
+      return Promise.resolve([1, 60_000, 0, 0]);
+    };
   }
 
   disconnect(): void {
@@ -72,6 +79,11 @@ class InfrastructureDoubleModule {}
  */
 describe('Permission d’envoi d’une clé API (câblage réel via POST /v1/emails)', () => {
   let app: NestExpressApplication;
+  const throttleRedis = new FakeThrottleRedis();
+  const failureKeys = () =>
+    throttleRedis.keys.filter((key) =>
+      key.includes(API_KEY_FAILURE_KEY_PREFIX),
+    );
 
   beforeAll(async () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -82,7 +94,7 @@ describe('Permission d’envoi d’une clé API (câblage réel via POST /v1/ema
       .overrideProvider(EmailSendProcessor)
       .useValue({})
       .overrideProvider(RATE_LIMIT_REDIS)
-      .useValue(new FakeThrottleRedis())
+      .useValue(throttleRedis)
       .overrideProvider(SESSION_REDIS)
       .useValue({ disconnect: jest.fn() })
       .compile();
@@ -110,6 +122,7 @@ describe('Permission d’envoi d’une clé API (câblage réel via POST /v1/ema
 
   beforeEach(() => {
     jest.clearAllMocks();
+    throttleRedis.keys.length = 0;
     prisma.apiKey.update.mockResolvedValue({});
     prisma.user.findUnique.mockResolvedValue({
       ...userRecord,
@@ -183,5 +196,24 @@ describe('Permission d’envoi d’une clé API (câblage réel via POST /v1/ema
     expect(response.status).toBe(202);
     expect(prisma.email.create).toHaveBeenCalledTimes(1);
     expect(queue.add).toHaveBeenCalledTimes(1);
+  });
+
+  it('un 403 d’envoi ne compte pas comme un échec d’authentification (compteur par IP intact)', async () => {
+    givenKey(false);
+
+    for (let i = 0; i < 3; i += 1) {
+      expect((await send()).status).toBe(403);
+    }
+
+    expect(failureKeys()).toHaveLength(0);
+  });
+
+  it('contre-preuve : une clé inconnue (401) incrémente bien le compteur d’échecs', async () => {
+    prisma.apiKey.findUnique.mockResolvedValue(null);
+
+    const response = await send();
+
+    expect(response.status).toBe(401);
+    expect(failureKeys()).toHaveLength(1);
   });
 });
