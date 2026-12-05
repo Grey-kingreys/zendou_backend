@@ -128,6 +128,7 @@ describe('Facturation - solde lisible par clé API (câblage réel)', () => {
       .mockResolvedValueOnce({ _sum: { delta: 120 } })
       .mockResolvedValueOnce({ _sum: { delta: 120 } })
       .mockResolvedValueOnce({ _sum: { delta: -120 } })
+      .mockResolvedValueOnce({ _sum: { delta: 0 } })
       .mockResolvedValueOnce({ _sum: { delta: 0 } });
 
     const response = await request(app.getHttpServer())

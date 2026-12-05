@@ -10,6 +10,7 @@ import { CREDIT_REASON_SEND_REFUND } from '../emails/emails.constants';
 import { CREDIT_PACKS, findPack, type CreditPack } from './packs';
 import {
   CREDIT_REASON_TOPUP,
+  CREDIT_REASON_TOPUP_REFUND,
   DEFAULT_LIMIT,
   DEFAULT_PAGE,
   DUPLICATE_TRANSACTION_REF_MESSAGE,
@@ -75,53 +76,81 @@ export class BillingService {
    * réel), celle d'un crédit offert est ouverte (tout le reste — crédit de
    * bienvenue, avoir admin, et tout futur motif gratuit). Un nouveau motif de
    * crédit gratuit tombe ainsi du bon côté par défaut, sans devoir être ajouté
-   * à une liste d'exclusion au cas par cas. Seule exception (V25) :
-   * `SEND_REFUND` n'est ni acheté ni offert, il réduit `totalConsumed`.
-   * Identité conservée :
+   * à une liste d'exclusion au cas par cas.
+   *
+   * Classement de chaque motif :
+   * - `TOPUP` (+) : acheté ;
+   * - `TOPUP_REFUND` (-) : remboursement d'un achat, il RETIRE de `totalPurchased`
+   *   et n'est jamais du consommé (l'achat annulé n'a rien consommé) ;
+   * - `SEND_REFUND` (+) : ni acheté ni offert, il réduit `totalConsumed` ;
+   * - `SEND` (-) et tout autre débit (retrait admin `ADMIN_GRANT` négatif...) :
+   *   consommé ;
+   * - tout autre crédit positif (`WELCOME_BONUS`, `ADMIN_GRANT`...) : offert.
+   *
+   * Formules : `totalPurchased = TOPUP - |TOPUP_REFUND|` ;
+   * `totalConsumed = |débits hors TOPUP_REFUND| - SEND_REFUND`.
+   * Identité conservée pour toute combinaison de motifs :
    * `balance = totalPurchased + totalGifted - totalConsumed`.
    */
   async getBalance(userId: string): Promise<BalanceSummary> {
-    const [total, purchased, gifted, debits, refunds] = await Promise.all([
-      this.prisma.creditEntry.aggregate({
-        where: { userId },
-        _sum: { delta: true },
-      }),
-      this.prisma.creditEntry.aggregate({
-        where: {
-          userId,
-          delta: { gt: 0 },
-          reason: CREDIT_REASON_TOPUP,
-        },
-        _sum: { delta: true },
-      }),
-      // Offert = tout crédit positif qui n'est ni un achat ni un
-      // remboursement d'envoi (un remboursement rend un crédit consommé, il
-      // n'en offre aucun).
-      this.prisma.creditEntry.aggregate({
-        where: {
-          userId,
-          delta: { gt: 0 },
-          reason: { notIn: [CREDIT_REASON_TOPUP, CREDIT_REASON_SEND_REFUND] },
-        },
-        _sum: { delta: true },
-      }),
-      this.prisma.creditEntry.aggregate({
-        where: { userId, delta: { lt: 0 } },
-        _sum: { delta: true },
-      }),
-      this.prisma.creditEntry.aggregate({
-        where: {
-          userId,
-          delta: { gt: 0 },
-          reason: CREDIT_REASON_SEND_REFUND,
-        },
-        _sum: { delta: true },
-      }),
-    ]);
+    const [total, purchased, gifted, debits, refunds, topupRefunds] =
+      await Promise.all([
+        this.prisma.creditEntry.aggregate({
+          where: { userId },
+          _sum: { delta: true },
+        }),
+        this.prisma.creditEntry.aggregate({
+          where: {
+            userId,
+            delta: { gt: 0 },
+            reason: CREDIT_REASON_TOPUP,
+          },
+          _sum: { delta: true },
+        }),
+        // Offert = tout crédit positif qui n'est ni un achat ni un
+        // remboursement d'envoi (un remboursement rend un crédit consommé, il
+        // n'en offre aucun).
+        this.prisma.creditEntry.aggregate({
+          where: {
+            userId,
+            delta: { gt: 0 },
+            reason: { notIn: [CREDIT_REASON_TOPUP, CREDIT_REASON_SEND_REFUND] },
+          },
+          _sum: { delta: true },
+        }),
+        // Débits hors remboursement d'achat (celui-ci n'est pas du consommé).
+        this.prisma.creditEntry.aggregate({
+          where: {
+            userId,
+            delta: { lt: 0 },
+            reason: { not: CREDIT_REASON_TOPUP_REFUND },
+          },
+          _sum: { delta: true },
+        }),
+        this.prisma.creditEntry.aggregate({
+          where: {
+            userId,
+            delta: { gt: 0 },
+            reason: CREDIT_REASON_SEND_REFUND,
+          },
+          _sum: { delta: true },
+        }),
+        // Remboursements d'achat (deltas négatifs), à retirer de l'acheté.
+        this.prisma.creditEntry.aggregate({
+          where: {
+            userId,
+            delta: { lt: 0 },
+            reason: CREDIT_REASON_TOPUP_REFUND,
+          },
+          _sum: { delta: true },
+        }),
+      ]);
 
     return {
       balance: total._sum.delta ?? 0,
-      totalPurchased: purchased._sum.delta ?? 0,
+      // Acheté net : recharges moins achats remboursés.
+      totalPurchased:
+        (purchased._sum.delta ?? 0) - Math.abs(topupRefunds._sum.delta ?? 0),
       totalGifted: gifted._sum.delta ?? 0,
       // Consommé net : débits moins envois remboursés.
       totalConsumed:

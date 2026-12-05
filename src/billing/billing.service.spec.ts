@@ -7,6 +7,7 @@ import { BillingService } from './billing.service';
 import type { CreateTopUpRequestDto } from './dto/create-topup-request.dto';
 import {
   CREDIT_REASON_TOPUP,
+  CREDIT_REASON_TOPUP_REFUND,
   CREDIT_REASON_WELCOME_BONUS,
   DUPLICATE_TRANSACTION_REF_MESSAGE,
   INVALID_METHOD_MESSAGE,
@@ -147,7 +148,8 @@ describe('BillingService', () => {
         .mockResolvedValueOnce({ _sum: { delta: 25 } }) // purchased (delta > 0, reason == TOPUP)
         .mockResolvedValueOnce({ _sum: { delta: 0 } }) // gifted (delta > 0, reason != TOPUP)
         .mockResolvedValueOnce({ _sum: { delta: -10 } }) // debits (delta < 0)
-        .mockResolvedValueOnce({ _sum: { delta: 0 } }); // SEND_REFUND
+        .mockResolvedValueOnce({ _sum: { delta: 0 } }) // SEND_REFUND
+        .mockResolvedValueOnce({ _sum: { delta: 0 } }); // TOPUP_REFUND
 
       const result = await service.getBalance('user_1');
 
@@ -178,7 +180,11 @@ describe('BillingService', () => {
         _sum: { delta: true },
       });
       expect(aggregate).toHaveBeenNthCalledWith(4, {
-        where: { userId: 'user_1', delta: { lt: 0 } },
+        where: {
+          userId: 'user_1',
+          delta: { lt: 0 },
+          reason: { not: CREDIT_REASON_TOPUP_REFUND },
+        },
         _sum: { delta: true },
       });
     });
@@ -329,6 +335,92 @@ describe('BillingService', () => {
       expect(result.balance).toBe(
         result.totalPurchased + result.totalGifted - result.totalConsumed,
       );
+    });
+  });
+
+  describe('getBalance - TOPUP_REFUND (V25-B2)', () => {
+    const topup = (delta: number) => ({
+      userId: 'user_1',
+      delta,
+      reason: CREDIT_REASON_TOPUP,
+    });
+    const topupRefund = (delta: number) => ({
+      userId: 'user_1',
+      delta,
+      reason: CREDIT_REASON_TOPUP_REFUND,
+    });
+
+    it('real case: a refunded purchase leaves purchased 16000, gifted 1000, consumed 0, balance 17000', async () => {
+      aggregate.mockImplementation(
+        fakeAggregateOver([
+          topup(15000),
+          topupRefund(-15000),
+          topup(15000),
+          topup(1000),
+          {
+            userId: 'user_1',
+            delta: 1000,
+            reason: CREDIT_REASON_WELCOME_BONUS,
+          },
+        ]),
+      );
+
+      const result = await service.getBalance('user_1');
+
+      expect(result).toEqual({
+        balance: 17000,
+        totalPurchased: 16000,
+        totalGifted: 1000,
+        totalConsumed: 0,
+      });
+    });
+
+    it('mixed ledger: purchases, purchase refund, sends, a refunded send, bonus and an admin withdrawal keep the identity', async () => {
+      aggregate.mockImplementation(
+        fakeAggregateOver([
+          topup(10000),
+          topup(5000),
+          topupRefund(-5000),
+          {
+            userId: 'user_1',
+            delta: 1000,
+            reason: CREDIT_REASON_WELCOME_BONUS,
+          },
+          { userId: 'user_1', delta: 200, reason: CREDIT_REASON_ADMIN_GRANT },
+          { userId: 'user_1', delta: -50, reason: CREDIT_REASON_ADMIN_GRANT },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: -1, reason: CREDIT_REASON_SEND },
+          { userId: 'user_1', delta: 1, reason: CREDIT_REASON_SEND_REFUND },
+        ]),
+      );
+
+      const result = await service.getBalance('user_1');
+
+      expect(result).toEqual({
+        balance: 11148,
+        totalPurchased: 10000,
+        totalGifted: 1200,
+        totalConsumed: 52, // 3 envois + 50 retrait admin - 1 envoi rembourse
+      });
+      expect(result.balance).toBe(
+        result.totalPurchased + result.totalGifted - result.totalConsumed,
+      );
+    });
+
+    it('a capped purchase refund (less than the pack) only removes the refunded amount', async () => {
+      aggregate.mockImplementation(
+        fakeAggregateOver([topup(15000), topupRefund(-6000)]),
+      );
+
+      const result = await service.getBalance('user_1');
+
+      expect(result).toEqual({
+        balance: 9000,
+        totalPurchased: 9000,
+        totalGifted: 0,
+        totalConsumed: 0,
+      });
     });
   });
 
