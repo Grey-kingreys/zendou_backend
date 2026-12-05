@@ -44,3 +44,14 @@ export const API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE =
 /** 403 d'une clé API sans `canRead` sur une route de lecture (journal, domaines). */
 export const API_KEY_READ_FORBIDDEN_MESSAGE =
   "Cette clé API n'a pas l'autorisation de lecture : créez une clé avec la lecture autorisée.";
+
+/** 403 d'une clé API sans `canSend` sur `POST /v1/emails` (V26). */
+export const API_KEY_SEND_FORBIDDEN_MESSAGE =
+  "Cette clé API n'a pas l'autorisation d'envoyer : créez une clé avec l'envoi autorisé.";
+
+/** Motif (`code`) du corps de ce 403, comme les refus de `SEND_REFUSAL`. */
+export const API_KEY_SEND_FORBIDDEN_CODE = 'SEND_NOT_ALLOWED';
+
+/** 400 : `canSend`, `canRead` et `canManageDomains` tous à `false` (V26). */
+export const API_KEY_NO_PERMISSION_MESSAGE =
+  'Une clé doit avoir au moins une permission : envoi, lecture ou gestion des domaines.';

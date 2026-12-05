@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
   IsOptional,
   IsString,
   MaxLength,
@@ -47,4 +48,21 @@ export class CreateApiKeyDto {
     message: 'La permission de gestion des domaines doit être un booléen',
   })
   canManageDomains?: boolean;
+
+  /**
+   * Autorise l'envoi par `POST /v1/emails` (V26). Absent : `true`. Au moins
+   * une des trois permissions doit rester vraie (contrôlé par le service).
+   * Immuable après création.
+   */
+  @IsOptional()
+  @IsBoolean({ message: "La permission d'envoi doit être un booléen" })
+  canSend?: boolean;
+
+  /**
+   * Usage de la clé (V26) : `MCP` pour une clé créée depuis l'espace
+   * « Assistants IA ». Absent : `API`. Repère d'affichage, immuable.
+   */
+  @IsOptional()
+  @IsIn(['API', 'MCP'], { message: "L'usage doit être API ou MCP" })
+  purpose?: 'API' | 'MCP';
 }

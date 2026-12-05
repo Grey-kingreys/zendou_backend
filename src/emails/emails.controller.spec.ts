@@ -4,7 +4,7 @@ import { GUARDS_METADATA, HTTP_CODE_METADATA } from '@nestjs/common/constants';
 import { HttpStatus } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { ApiKeyAuthGuard } from '../api-keys';
+import { ApiKeyAuthGuard, ApiKeySendGuard } from '../api-keys';
 import type { ApiKeyAuthenticatedRequest } from '../api-keys';
 import { EMAIL_NOT_VERIFIED_MESSAGE, EmailVerifiedGuard } from '../auth';
 import type { AuthenticatedRequest, AuthUser } from '../auth';
@@ -58,7 +58,11 @@ describe('EmailsController', () => {
     );
 
     // L'ordre compte : on authentifie avant de juger de la confirmation.
-    expect(guards).toEqual([ApiKeyAuthGuard, EmailVerifiedGuard]);
+    expect(guards).toEqual([
+      ApiKeyAuthGuard,
+      ApiKeySendGuard,
+      EmailVerifiedGuard,
+    ]);
   });
 
   it('answers 202 Accepted — the send is only queued', () => {
@@ -112,6 +116,7 @@ describe('EmailsController — sécurité (garde réel, bout en bout)', () => {
       controllers: [EmailsController],
       providers: [
         EmailVerifiedGuard,
+        ApiKeySendGuard,
         { provide: EmailsService, useValue: emailsService },
       ],
     })
@@ -144,6 +149,7 @@ describe('EmailsController — sécurité (garde réel, bout en bout)', () => {
       (context: ExecutionContext) => {
         const req = context.switchToHttp().getRequest<AuthenticatedRequest>();
         req.user = { ...user, emailVerifiedAt: null };
+        (req as { apiKeyCanSend?: boolean }).apiKeyCanSend = true;
         return true;
       },
     );
@@ -160,13 +166,17 @@ describe('EmailsController — sécurité (garde réel, bout en bout)', () => {
   it('laisse passer un compte confirmé jusqu’au service, adresse de test comprise', async () => {
     apiKeyAuthGuard.canActivate.mockImplementation(
       (context: ExecutionContext) => {
-        const req = context
-          .switchToHttp()
-          .getRequest<AuthenticatedRequest & { apiKeyId?: string }>();
+        const req = context.switchToHttp().getRequest<
+          AuthenticatedRequest & {
+            apiKeyId?: string;
+            apiKeyCanSend?: boolean;
+          }
+        >();
         req.user = { ...user, emailVerifiedAt: new Date('2026-08-01') };
         // Posé par le vrai `ApiKeyAuthGuard` : la portée par domaine (B27) en
         // dépend, il doit atteindre `EmailsService.send`.
         req.apiKeyId = 'key_1';
+        req.apiKeyCanSend = true;
         return true;
       },
     );

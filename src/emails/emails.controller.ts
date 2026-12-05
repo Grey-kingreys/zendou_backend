@@ -7,7 +7,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import { ApiKeyAuthGuard } from '../api-keys';
+import { ApiKeyAuthGuard, ApiKeySendGuard } from '../api-keys';
 import type { ApiKeyAuthenticatedRequest } from '../api-keys';
 import { CurrentUser, EmailVerifiedGuard } from '../auth';
 import type { AuthUser } from '../auth';
@@ -23,6 +23,9 @@ import type { SendEmailResponse } from './emails.types';
  *
  * Cohabite avec `EmailsLogController`, qui sert les `GET /v1/emails`.
  *
+ * `ApiKeySendGuard` (V26) refuse en 403 une clé sans permission d'envoi, avant
+ * pipes, contrôleur et service : rien n'est créé, débité ni compté.
+ *
  * `EmailVerifiedGuard` s'exécute après `ApiKeyAuthGuard` (l'ordre est celui de
  * la liste) : un compte dont l'adresse n'est pas confirmée est authentifié
  * normalement, puis refusé en 403. C'est la moitié de la fermeture ; l'autre
@@ -30,7 +33,7 @@ import type { SendEmailResponse } from './emails.types';
  * une clé pour contourner celle-ci.
  */
 @Controller('emails')
-@UseGuards(ApiKeyAuthGuard, EmailVerifiedGuard)
+@UseGuards(ApiKeyAuthGuard, ApiKeySendGuard, EmailVerifiedGuard)
 export class EmailsController {
   constructor(private readonly emailsService: EmailsService) {}
 

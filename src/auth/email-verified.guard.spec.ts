@@ -3,7 +3,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { UserRole, UserStatus } from '@prisma/client';
 import { ApiKeysController } from '../api-keys/api-keys.controller';
 import { EmailsController } from '../emails/emails.controller';
-import { ApiKeyAuthGuard } from '../api-keys';
+import { ApiKeyAuthGuard, ApiKeySendGuard } from '../api-keys';
 import type { AuthUser } from './auth.types';
 import { EMAIL_NOT_VERIFIED_MESSAGE } from './email-confirmation.constants';
 import { EmailVerifiedGuard } from './email-verified.guard';
@@ -64,6 +64,7 @@ describe('Surfaces fermées aux comptes non confirmés', () => {
   it("POST /v1/emails porte le garde, après l'authentification par clé API", () => {
     expect(Reflect.getMetadata(GUARDS_METADATA, EmailsController)).toEqual([
       ApiKeyAuthGuard,
+      ApiKeySendGuard,
       EmailVerifiedGuard,
     ]);
   });

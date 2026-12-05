@@ -108,7 +108,7 @@ describe('Portée par domaine d’une clé API (câblage réel via POST /v1/emai
       ({ select }: { select: Record<string, unknown> }) =>
         Promise.resolve(
           'user' in select
-            ? { id: 'key_1', revokedAt: null, user: userRecord }
+            ? { id: 'key_1', revokedAt: null, canSend: true, user: userRecord }
             : scope,
         ),
     );
