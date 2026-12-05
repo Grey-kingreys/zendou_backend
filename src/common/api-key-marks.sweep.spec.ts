@@ -85,9 +85,11 @@ function routesOf(
 }
 
 /**
- * Seules cinq routes de toute l'application s'ouvrent à une clé API par une
- * marque explicite : le solde (toute clé active) et les quatre routes de
- * lecture (clé avec `canRead`). Une marque ajoutée ailleurs doit casser ce test.
+ * Seules huit routes de toute l'application s'ouvrent à une clé API par une
+ * marque explicite : le solde (toute clé active), cinq routes de lecture (clé
+ * avec `canRead` : journal, détail, domaines, historique des crédits) et deux
+ * routes de gestion des domaines (clé avec `canManageDomains`, V25). Une marque
+ * ajoutée ailleurs doit casser ce test.
  */
 describe('Marques de route clé API - balayage de tous les contrôleurs', () => {
   const controllers = discoverControllers(AppModule);
@@ -134,10 +136,13 @@ describe('Marques de route clé API - balayage de tous les contrôleurs', () => 
     ).toBeGreaterThan(40);
   });
 
-  it('n’ouvre à une clé que le solde et les quatre routes de lecture', () => {
+  it('n’ouvre à une clé que le solde, les cinq routes de lecture et les deux routes de gestion des domaines', () => {
     expect(marked).toEqual(
       [
         'BillingController.getBalance:any',
+        'BillingController.listEntries:read',
+        'DomainsController.check:manage-domains',
+        'DomainsController.create:manage-domains',
         'DomainsController.findOne:read',
         'DomainsController.list:read',
         'EmailsLogController.detail:read',

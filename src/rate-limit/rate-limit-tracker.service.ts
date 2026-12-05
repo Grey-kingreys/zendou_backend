@@ -1,5 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
+import {
+  API_KEY_PREFIX,
+  extractBearerToken,
+  LEGACY_RANDOM_PART_LENGTH,
+  RANDOM_PART_LENGTH,
+} from '../api-keys/api-key.utils';
+import { SecretHashingService } from '../api-keys/secret-hashing.service';
 import { SessionService } from '../auth/session.service';
+import { PrismaService } from '../prisma/prisma.service';
 import { TRACKER_KIND } from './rate-limit.constants';
 import {
   ipIdentifier,
@@ -9,6 +17,14 @@ import {
   resolveTargetEmail,
 } from './rate-limit.identity';
 import type { RateLimitRequest, TrackerKind } from './rate-limit.types';
+
+/**
+ * Forme d'une clé API : préfixe réel puis partie aléatoire de 43 caractères
+ * (depuis E3) ou de 40 (clés antérieures, toujours acceptées par le garde).
+ */
+const API_KEY_SHAPE = new RegExp(
+  `^${API_KEY_PREFIX}[0-9A-Za-z]{${RANDOM_PART_LENGTH}}$|^${API_KEY_PREFIX}[0-9A-Za-z]{${LEGACY_RANDOM_PART_LENGTH}}$`,
+);
 
 /**
  * Choisit l'identifiant sur lequel une requête est comptée.
@@ -24,7 +40,16 @@ import type { RateLimitRequest, TrackerKind } from './rate-limit.types';
 export class RateLimitTrackerService {
   private readonly logger = new Logger(RateLimitTrackerService.name);
 
-  constructor(private readonly sessionService: SessionService) {}
+  /**
+   * `prisma` et `secretHashing` ne servent qu'à rattacher une clé API à son
+   * propriétaire (V25 : `POST /v1/domains` compte par utilisateur, session ou
+   * clé). Optionnels : sans eux, une clé retombe sur l'IP, comme avant.
+   */
+  constructor(
+    private readonly sessionService: SessionService,
+    private readonly prisma?: PrismaService,
+    private readonly secretHashing?: SecretHashingService,
+  ) {}
 
   /**
    * Identifiant principal. Retombe toujours sur l'IP quand l'identité
@@ -85,7 +110,7 @@ export class RateLimitTrackerService {
     const token = readSessionToken(request);
 
     if (!token) {
-      return undefined;
+      return this.resolveApiKeyOwner(request);
     }
 
     try {
@@ -100,5 +125,50 @@ export class RateLimitTrackerService {
       );
       return undefined;
     }
+  }
+
+  /**
+   * Propriétaire de la clé API présentée en `Authorization: Bearer`, ou
+   * `undefined` (clé inconnue ou révoquée : `ApiKeyAuthGuard` la refusera juste
+   * après, la requête est alors comptée sur l'IP). Une lecture indexée par
+   * empreinte, la même que fait le garde d'authentification.
+   */
+  private async resolveApiKeyOwner(
+    request: RateLimitRequest,
+  ): Promise<string | undefined> {
+    if (!this.prisma || !this.secretHashing) {
+      return undefined;
+    }
+
+    const header = request.headers?.['authorization'];
+    const key = extractBearerToken(
+      typeof header === 'string' ? header : undefined,
+    );
+
+    // Sortie anticipée, avant toute lecture en base : un jeton qui n'a pas la
+    // forme d'une clé Zendou ne peut correspondre à aucune ligne.
+    if (!key || !API_KEY_SHAPE.test(key)) {
+      return undefined;
+    }
+
+    try {
+      for (const candidate of this.secretHashing.candidateHashes(key)) {
+        const row = await this.prisma.apiKey.findUnique({
+          where: { keyHash: candidate },
+          select: { userId: true, revokedAt: true },
+        });
+
+        if (row) {
+          return row.revokedAt ? undefined : `user:${row.userId}`;
+        }
+      }
+    } catch (error) {
+      this.logger.warn(
+        'Résolution du propriétaire de la clé impossible pour la limitation de débit',
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
+    return undefined;
   }
 }

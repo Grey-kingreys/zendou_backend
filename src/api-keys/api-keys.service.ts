@@ -1,11 +1,14 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE,
   API_KEY_NOT_FOUND_MESSAGE,
+  API_KEY_NO_PERMISSION_MESSAGE,
   API_KEY_NOT_REVOKED_MESSAGE,
   API_KEY_ROTATE_REVOKED_MESSAGE,
 } from './api-keys.constants';
@@ -52,6 +55,22 @@ export class ApiKeysService {
     userId: string,
     dto: CreateApiKeyDto,
   ): Promise<CreateApiKeyResponse> {
+    // Contrôle de forme avant toute lecture en base : la gestion des domaines
+    // n'a de sens que pour une clé valable pour tous les domaines.
+    if (dto.canManageDomains === true && (dto.domainIds?.length ?? 0) > 0) {
+      throw new BadRequestException(API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE);
+    }
+
+    const canSend = dto.canSend ?? true;
+    const canRead = dto.canRead ?? false;
+    const canManageDomains = dto.canManageDomains ?? false;
+
+    // Une clé sans aucune permission ne servirait à rien : refus avant toute
+    // lecture ou écriture en base.
+    if (!canSend && !canRead && !canManageDomains) {
+      throw new BadRequestException(API_KEY_NO_PERMISSION_MESSAGE);
+    }
+
     const scope = await resolveCredentialScope(
       this.prisma,
       userId,
@@ -67,7 +86,10 @@ export class ApiKeysService {
           prefix: generated.prefix,
           keyHash: this.secretHashing.hashForStorage(generated.key),
           domainScope: scope.domainScope,
-          canRead: dto.canRead ?? false,
+          canRead,
+          canManageDomains,
+          canSend,
+          purpose: dto.purpose ?? 'API',
           domains: {
             create: scope.domainIds.map((domainId) => ({ domainId })),
           },
@@ -77,6 +99,9 @@ export class ApiKeysService {
           name: true,
           prefix: true,
           canRead: true,
+          canManageDomains: true,
+          canSend: true,
+          purpose: true,
           createdAt: true,
           ...SCOPE_SELECT,
         },
@@ -99,6 +124,9 @@ export class ApiKeysService {
         name: true,
         prefix: true,
         canRead: true,
+        canManageDomains: true,
+        canSend: true,
+        purpose: true,
         createdAt: true,
         lastUsedAt: true,
         revokedAt: true,

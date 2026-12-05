@@ -225,6 +225,31 @@ describe('ApiKeyAuthGuard', () => {
     },
   );
 
+  it.each([true, false])(
+    'reports canSend=%s from the key row on the request (V26)',
+    async (canSend) => {
+      findUnique.mockResolvedValue({
+        id: 'key_1',
+        revokedAt: null,
+        canSend,
+        user: activeUser,
+      });
+
+      const request: Partial<ApiKeyAuthenticatedRequest> = {
+        headers: { authorization: `Bearer ${validKey}` },
+      };
+
+      await guard.canActivate(contextFor(request));
+
+      expect(request.apiKeyCanSend).toBe(canSend);
+      expect(findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({ canSend: true }) as unknown,
+        }),
+      );
+    },
+  );
+
   it('reports the sandbox sender address when TEST_EMAIL_FROM is configured', async () => {
     configGet.mockReturnValue('Zendou Test <test@mail.kingreys.fr>');
     findUnique.mockResolvedValue({

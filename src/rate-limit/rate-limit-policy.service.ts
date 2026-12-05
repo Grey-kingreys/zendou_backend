@@ -153,6 +153,22 @@ export function buildRateLimitPolicies(
       },
     },
 
+    // Ajout de domaine (V25) : par utilisateur, que l'appel vienne d'une
+    // session ou d'une clé (le tracker résout le propriétaire de la clé).
+    [RATE_LIMIT_POLICY.DOMAIN_CREATE]: {
+      id: RATE_LIMIT_POLICY.DOMAIN_CREATE,
+      tracker: TRACKER_KIND.USER,
+      exempt: false,
+      windows: {
+        [RATE_LIMIT_WINDOW.HOUR]: perHour(
+          read(
+            'RATE_LIMIT_DOMAIN_CREATE_PER_HOUR',
+            RATE_LIMIT_DEFAULTS.DOMAIN_CREATE_PER_HOUR,
+          ),
+        ),
+      },
+    },
+
     [RATE_LIMIT_POLICY.DOMAIN_CHECK]: {
       id: RATE_LIMIT_POLICY.DOMAIN_CHECK,
       tracker: TRACKER_KIND.USER,

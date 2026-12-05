@@ -14,6 +14,7 @@ import type { ApiKeyAuthenticatedRequest } from '../api-keys';
 import { CurrentUser } from '../auth';
 import type { AuthUser } from '../auth';
 import {
+  AllowApiKeyManageDomains,
   AllowApiKeyRead,
   SessionOrApiKeyGuard,
 } from '../common/session-or-api-key.guard';
@@ -33,14 +34,19 @@ import { CreateDomainDto } from './dto/create-domain.dto';
 /**
  * Domaines du compte. Session seulement, sauf `GET /` et `GET /:id` qui
  * acceptent aussi une clé API avec la permission de lecture
- * (`AllowApiKeyRead`), dans la portée par domaine de la clé.
+ * (`AllowApiKeyRead`), et `POST /` et `POST /:id/check` qui acceptent une clé
+ * avec la permission de gestion des domaines (`AllowApiKeyManageDomains`).
  */
 @Controller('domains')
 @UseGuards(SessionOrApiKeyGuard)
 export class DomainsController {
   constructor(private readonly domainsService: DomainsService) {}
 
+  // Session, ou clé avec `canManageDomains` (V25). Le domaine est créé pour le
+  // propriétaire de la clé. Compté par utilisateur, session ou clé confondues.
   @Post()
+  @AllowApiKeyManageDomains()
+  @RateLimit(RATE_LIMIT_POLICY.DOMAIN_CREATE)
   @HttpCode(HttpStatus.CREATED)
   create(
     @CurrentUser() user: AuthUser,
@@ -73,6 +79,7 @@ export class DomainsController {
   // Chaque appel tape l'API AWS : plafond serré, et compté par utilisateur
   // pour ne pas pénaliser les autres clients derrière la même IP.
   @Post(':id/check')
+  @AllowApiKeyManageDomains()
   @RateLimit(RATE_LIMIT_POLICY.DOMAIN_CHECK)
   @HttpCode(HttpStatus.OK)
   check(
