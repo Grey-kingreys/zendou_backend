@@ -220,7 +220,10 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
       config.DJOMY_HUB_ENABLED = false;
       prisma.seedOrder({ id: 'ord1', hubPaymentId: 'pay_1' });
 
-      const created = await createOrder({ packId: 'starter', method: 'CARD' });
+      const created = await createOrder({
+        packId: 'pack-50000',
+        method: 'CARD',
+      });
       const otp = await server()
         .post('/v1/billing/orders/ord1/otp')
         .set('Cookie', as('jeton-1'))
@@ -258,7 +261,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
       );
 
       const response = await createOrder({
-        packId: 'starter',
+        packId: 'pack-50000',
         method: 'OM',
         payerIdentifier: ' 620 00 00 00 ',
       });
@@ -270,15 +273,15 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         amount: 50_000,
         method: 'OM',
         payer_identifier: '620 00 00 00',
-        description: 'Pack Starter, 15000 crédits',
+        description: 'Pack 50 000 GNF, 16500 crédits',
         return_url: `https://zendou.app/dashboard/facturation/paiement/${order.id}`,
         cancel_url: `https://zendou.app/dashboard/facturation/paiement/${order.id}?annule=1`,
-        metadata: { orderId: order.id, packId: 'starter' },
+        metadata: { orderId: order.id, packId: 'pack-50000' },
       });
       expect(response.body).toEqual({
         id: order.id,
-        packId: 'starter',
-        credits: 15_000,
+        packId: 'pack-50000',
+        credits: 16_500,
         amountGnf: 50_000,
         method: 'OM',
         status: 'PENDING',
@@ -297,7 +300,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
 
     it('refuse un montant fourni par le client', async () => {
       const response = await createOrder({
-        packId: 'starter',
+        packId: 'pack-50000',
         method: 'CARD',
         amountGnf: 100,
       });
@@ -310,7 +313,9 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
     it.each([
       [{ packId: 'inconnu', method: 'CARD' }],
       [{ packId: 'decouverte', method: 'CARD' }],
-      [{ packId: 'starter', method: 'BITCOIN' }],
+      [{ packId: 'starter', method: 'CARD' }],
+      [{ packId: 'growth', method: 'CARD' }],
+      [{ packId: 'pack-50000', method: 'BITCOIN' }],
     ])('pack ou moyen invalide : 400 sans commande (%j)', async (body) => {
       const response = await createOrder(body);
 
@@ -319,7 +324,10 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
     });
 
     it('numéro absent pour un moyen qui l’exige : 400 sur payerIdentifier, sans commande', async () => {
-      const response = await createOrder({ packId: 'starter', method: 'OM' });
+      const response = await createOrder({
+        packId: 'pack-50000',
+        method: 'OM',
+      });
 
       expect(response.status).toBe(400);
       expect(response.body).toMatchObject({
@@ -334,7 +342,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
       hubClient.createPayment.mockResolvedValueOnce(
         payment({ redirect_url: 'https://pay.djomy.test/x' }),
       );
-      const card = await createOrder({ packId: 'starter', method: 'CARD' });
+      const card = await createOrder({ packId: 'pack-50000', method: 'CARD' });
       expect(card.body).toMatchObject({
         next: 'REDIRECT',
         redirectUrl: 'https://pay.djomy.test/x',
@@ -344,11 +352,11 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         payment({ hub_payment_id: 'pay_2', otp_required: true }),
       );
       const paycard = await createOrder({
-        packId: 'growth',
+        packId: 'pack-30000',
         method: 'PAYCARD',
         payerIdentifier: '537417414',
       });
-      expect(paycard.body).toMatchObject({ next: 'OTP', amountGnf: 90_000 });
+      expect(paycard.body).toMatchObject({ next: 'OTP', amountGnf: 30_000 });
     });
 
     it.each(['INVALID_PAYER_IDENTIFIER', 'VALIDATION_FAILED'])(
@@ -359,7 +367,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         );
 
         const response = await createOrder({
-          packId: 'starter',
+          packId: 'pack-50000',
           method: 'OM',
           payerIdentifier: '12',
         });
@@ -381,7 +389,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
       );
 
       const response = await createOrder({
-        packId: 'starter',
+        packId: 'pack-50000',
         method: 'MOMO',
         payerIdentifier: '660000000',
       });
@@ -404,7 +412,7 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         hubClient.createPayment.mockRejectedValue(error);
 
         const response = await createOrder({
-          packId: 'starter',
+          packId: 'pack-50000',
           method: 'KULU',
           payerIdentifier: '620000000',
         });
@@ -425,7 +433,10 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         new HubApiError(409, 'REFERENCE_CONFLICT', 'x', undefined),
       );
 
-      const response = await createOrder({ packId: 'starter', method: 'CARD' });
+      const response = await createOrder({
+        packId: 'pack-50000',
+        method: 'CARD',
+      });
 
       expect(response.status).toBe(409);
       expect(bodyOf(response).code).toBe('REFERENCE_CONFLICT');
@@ -437,7 +448,10 @@ describe('Commandes payées par le hub Djomy (câblage réel)', () => {
         new HubApiError(401, 'INVALID_API_KEY', 'Invalid key', undefined),
       );
 
-      const response = await createOrder({ packId: 'starter', method: 'CARD' });
+      const response = await createOrder({
+        packId: 'pack-50000',
+        method: 'CARD',
+      });
 
       expect(response.status).toBe(503);
       expect(JSON.stringify(response.body)).not.toContain('cle-hub-de-test');

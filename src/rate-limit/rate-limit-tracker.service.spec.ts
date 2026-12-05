@@ -1,5 +1,5 @@
 import { Logger } from '@nestjs/common';
-import { hashApiKey } from '../api-keys/api-key.utils';
+import { generateApiKey, hashApiKey } from '../api-keys/api-key.utils';
 import { SESSION_COOKIE_NAME } from '../auth/auth.constants';
 import type { SessionService } from '../auth/session.service';
 import { RateLimitTrackerService } from './rate-limit-tracker.service';
@@ -181,6 +181,131 @@ describe('RateLimitTrackerService', () => {
     it('ne consulte jamais Redis pour une route non authentifiée', async () => {
       await service.resolvePrimary(request, TRACKER_KIND.IP_AND_EMAIL);
       expect(peek).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('clé API sur une route comptée par utilisateur (V25)', () => {
+    const KEY = `zd_live_${'k'.repeat(43)}`;
+    const keyRequest = (): RateLimitRequest => ({
+      ip: '41.66.10.5',
+      headers: { authorization: `Bearer ${KEY}` },
+    });
+    const findUnique = jest.fn();
+    const hashing = {
+      candidateHashes: (secret: string) => [hashApiKey(secret)],
+    };
+
+    const withKeyLookup = (): RateLimitTrackerService =>
+      new RateLimitTrackerService(
+        { peek } as unknown as SessionService,
+        { apiKey: { findUnique } } as never,
+        hashing as never,
+      );
+
+    beforeEach(() => findUnique.mockReset());
+
+    it('compte la clé sur le propriétaire : même compteur que sa session', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-abc', revokedAt: null });
+      peek.mockResolvedValue('user-abc');
+      const tracker = withKeyLookup();
+
+      const viaKey = await tracker.resolvePrimary(
+        keyRequest(),
+        TRACKER_KIND.USER,
+      );
+      const viaSession = await tracker.resolvePrimary(
+        sessionRequest('tok'),
+        TRACKER_KIND.USER,
+      );
+
+      expect(viaKey).toBe('user:user-abc');
+      expect(viaKey).toBe(viaSession);
+      expect(findUnique).toHaveBeenCalledWith({
+        where: { keyHash: hashApiKey(KEY) },
+        select: { userId: true, revokedAt: true },
+      });
+    });
+
+    it('résout une clé de 40 caractères (émise avant E3) vers son propriétaire, avec lecture en base', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-old', revokedAt: null });
+
+      await expect(
+        withKeyLookup().resolvePrimary(
+          {
+            ip: '41.66.10.5',
+            headers: { authorization: `Bearer zd_live_${'k'.repeat(40)}` },
+          },
+          TRACKER_KIND.USER,
+        ),
+      ).resolves.toBe('user:user-old');
+      expect(findUnique).toHaveBeenCalledTimes(1);
+    });
+
+    it('résout 200 clés issues de la vraie generateApiKey()', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-gen', revokedAt: null });
+      const tracker = withKeyLookup();
+
+      for (let index = 0; index < 200; index += 1) {
+        await expect(
+          tracker.resolvePrimary(
+            {
+              ip: '41.66.10.5',
+              headers: { authorization: `Bearer ${generateApiKey().key}` },
+            },
+            TRACKER_KIND.USER,
+          ),
+        ).resolves.toBe('user:user-gen');
+      }
+      expect(findUnique).toHaveBeenCalledTimes(200);
+    });
+
+    it.each([
+      ['mauvais préfixe', `zd_test_${'k'.repeat(43)}`],
+      ['trop courte', 'zd_live_abc'],
+      ['41 caractères', `zd_live_${'k'.repeat(41)}`],
+      ['42 caractères', `zd_live_${'k'.repeat(42)}`],
+      ['trop longue', `zd_live_${'k'.repeat(44)}`],
+      ['caractères hors alphabet', `zd_live_${'k'.repeat(42)}!`],
+      ['sans forme de clé', 'n-importe-quoi'],
+    ])(
+      'un Bearer mal formé (%s) ne déclenche aucune lecture en base',
+      async (_name, token) => {
+        const tracker = withKeyLookup();
+
+        await expect(
+          tracker.resolvePrimary(
+            { ip: '41.66.10.5', headers: { authorization: `Bearer ${token}` } },
+            TRACKER_KIND.USER,
+          ),
+        ).resolves.toBe('ip:41.66.10.5');
+        expect(findUnique).not.toHaveBeenCalled();
+      },
+    );
+
+    it('retombe sur l’IP pour une clé inconnue ou révoquée', async () => {
+      const tracker = withKeyLookup();
+
+      findUnique.mockResolvedValue(null);
+      await expect(
+        tracker.resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
+
+      findUnique.mockResolvedValue({
+        userId: 'user-abc',
+        revokedAt: new Date(),
+      });
+      await expect(
+        tracker.resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
+    });
+
+    it('retombe sur l’IP, sans lever, quand la base est indisponible', async () => {
+      findUnique.mockRejectedValue(new Error('db down'));
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await expect(
+        withKeyLookup().resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
     });
   });
 });

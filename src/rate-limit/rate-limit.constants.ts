@@ -55,6 +55,8 @@ export const RATE_LIMIT_POLICY = {
   RESEND_CONFIRMATION: 'resend-confirmation',
   /** `POST /v1/emails` */
   EMAIL_SEND: 'email-send',
+  /** `POST /v1/domains` (V25) */
+  DOMAIN_CREATE: 'domain-create',
   /** `POST /v1/domains/:id/check` */
   DOMAIN_CHECK: 'domain-check',
   /** `GET /v1/domains/:id/dns-check` */
@@ -143,6 +145,11 @@ export const RATE_LIMIT_DEFAULTS = {
    * quota journalier et les crédits restent les limites métier réelles.
    */
   EMAILS_PER_MINUTE: 60,
+  /**
+   * `RATE_LIMIT_DOMAIN_CREATE_PER_HOUR` (V25) - chaque ajout crée une identité
+   * chez AWS ; compté par utilisateur, session ou clé confondues.
+   */
+  DOMAIN_CREATE_PER_HOUR: 10,
   /** `RATE_LIMIT_DOMAIN_CHECK_PER_HOUR` — chaque appel tape l'API AWS. */
   DOMAIN_CHECK_PER_HOUR: 10,
   /**

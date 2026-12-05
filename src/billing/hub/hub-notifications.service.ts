@@ -8,6 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { HubOrderStatus, Prisma, type HubOrder } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { lockUserLedger, readLockedBalance } from '../credit-ledger-lock';
 import {
   CREDIT_REASON_TOPUP,
   CREDIT_REASON_TOPUP_REFUND,
@@ -236,13 +237,12 @@ export class HubNotificationsService {
       return;
     }
 
-    const balance =
-      (
-        await tx.creditEntry.aggregate({
-          where: { userId: order.userId },
-          _sum: { delta: true },
-        })
-      )._sum.delta ?? 0;
+    // V25 : verrou du compte AVANT de lire le solde (ordre : commande, puis
+    // User, voir `credit-ledger-lock.ts`). Sans lui, un envoi concurrent
+    // pourrait consommer des crédits entre la lecture du plafond et la reprise,
+    // et le solde passerait sous zéro.
+    await lockUserLedger(tx, order.userId);
+    const balance = await readLockedBalance(tx, order.userId);
     const taken = Math.min(order.credits, Math.max(balance, 0));
     const shortfall = order.credits - taken;
 

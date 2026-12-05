@@ -13,6 +13,8 @@ import {
 } from '../domains/credential-scope';
 import { PrismaService } from '../prisma/prisma.service';
 import {
+  API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE,
+  API_KEY_NO_PERMISSION_MESSAGE,
   API_KEY_NOT_FOUND_MESSAGE,
   API_KEY_NOT_REVOKED_MESSAGE,
   API_KEY_ROTATE_REVOKED_MESSAGE,
@@ -28,6 +30,9 @@ interface CreateArgs {
     keyHash: string;
     domainScope: 'ALL' | 'SELECTED';
     canRead: boolean;
+    canManageDomains: boolean;
+    canSend: boolean;
+    purpose: 'API' | 'MCP';
     domains: { create: { domainId: string }[] };
   };
 }
@@ -93,6 +98,9 @@ describe('ApiKeysService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       domainScope: args.data.domainScope,
       canRead: args.data.canRead,
+      canManageDomains: args.data.canManageDomains,
+      canSend: args.data.canSend,
+      purpose: args.data.purpose,
       domains: args.data.domains.create.map((link) => ({
         domain: { id: link.domainId, name: `${link.domainId}.gn` },
       })),
@@ -156,6 +164,9 @@ describe('ApiKeysService', () => {
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
         domainScope: 'ALL',
         canRead: false,
+        canManageDomains: false,
+        canSend: true,
+        purpose: 'API',
         domains: [],
       });
     });
@@ -183,6 +194,116 @@ describe('ApiKeysService', () => {
         expect(capturedCreateArgs!.data.canRead).toBe(true);
         expect(result.canRead).toBe(true);
       });
+    });
+
+    describe('permission de gestion des domaines (V25)', () => {
+      it('crée une clé sans gestion des domaines quand canManageDomains est absent', async () => {
+        const result = await service.create('user_1', { name: 'Prod' });
+
+        expect(capturedCreateArgs!.data.canManageDomains).toBe(false);
+        expect(result.canManageDomains).toBe(false);
+      });
+
+      it('crée une clé avec gestion des domaines quand canManageDomains est true et la portée ALL', async () => {
+        const result = await service.create('user_1', {
+          name: 'Prod',
+          canManageDomains: true,
+        });
+
+        expect(capturedCreateArgs!.data.canManageDomains).toBe(true);
+        expect(result.canManageDomains).toBe(true);
+      });
+
+      it('accepte canManageDomains avec une liste de domaines vide (portée ALL)', async () => {
+        await service.create('user_1', {
+          name: 'Prod',
+          canManageDomains: true,
+          domainIds: [],
+        });
+
+        expect(capturedCreateArgs!.data.canManageDomains).toBe(true);
+      });
+
+      it('refuse en 400 canManageDomains avec une portée sélective, sans rien écrire', async () => {
+        await expect(
+          service.create('user_1', {
+            name: 'Prod',
+            canManageDomains: true,
+            domainIds: ['dom_a'],
+          }),
+        ).rejects.toMatchObject(
+          new BadRequestException(API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE),
+        );
+
+        expect(create).not.toHaveBeenCalled();
+      });
+
+      it('accepte une portée sélective quand canManageDomains est false', async () => {
+        domainCount.mockResolvedValue(1);
+
+        await service.create('user_1', {
+          name: 'Prod',
+          canManageDomains: false,
+          domainIds: ['dom_a'],
+        });
+
+        expect(capturedCreateArgs!.data.canManageDomains).toBe(false);
+      });
+    });
+
+    describe("permission d'envoi et usage (V26)", () => {
+      it('crée une clé avec envoi et usage API quand canSend et purpose sont absents', async () => {
+        const result = await service.create('user_1', { name: 'Prod' });
+
+        expect(capturedCreateArgs!.data.canSend).toBe(true);
+        expect(capturedCreateArgs!.data.purpose).toBe('API');
+        expect(result.canSend).toBe(true);
+        expect(result.purpose).toBe('API');
+      });
+
+      it('crée une clé MCP sans envoi mais avec lecture, et renvoie les deux champs', async () => {
+        const result = await service.create('user_1', {
+          name: 'Claude',
+          canSend: false,
+          canRead: true,
+          purpose: 'MCP',
+        });
+
+        expect(capturedCreateArgs!.data.canSend).toBe(false);
+        expect(capturedCreateArgs!.data.purpose).toBe('MCP');
+        expect(result.canSend).toBe(false);
+        expect(result.purpose).toBe('MCP');
+      });
+
+      it('accepte canSend=false avec seulement canManageDomains', async () => {
+        await service.create('user_1', {
+          name: 'Domaines',
+          canSend: false,
+          canManageDomains: true,
+        });
+
+        expect(create).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        [
+          'toutes les permissions à false',
+          { canSend: false, canRead: false, canManageDomains: false },
+        ],
+        ['canSend false, les autres absentes', { canSend: false }],
+      ])(
+        'refuse en 400 une clé sans aucune permission (%s), sans rien lire ni écrire',
+        async (_label, perms) => {
+          await expect(
+            service.create('user_1', { name: 'Vide', ...perms }),
+          ).rejects.toMatchObject(
+            new BadRequestException(API_KEY_NO_PERMISSION_MESSAGE),
+          );
+
+          expect(create).not.toHaveBeenCalled();
+          expect(domainCount).not.toHaveBeenCalled();
+        },
+      );
     });
 
     describe('portée par domaine (B27)', () => {
@@ -296,6 +417,12 @@ describe('ApiKeysService', () => {
       expect(capturedFindManyArgs!.where).toEqual({ userId: 'user_1' });
       expect(capturedFindManyArgs!.select).not.toHaveProperty('keyHash');
       expect(capturedFindManyArgs!.select).toHaveProperty('canRead', true);
+      expect(capturedFindManyArgs!.select).toHaveProperty('canSend', true);
+      expect(capturedFindManyArgs!.select).toHaveProperty('purpose', true);
+      expect(capturedFindManyArgs!.select).toHaveProperty(
+        'canManageDomains',
+        true,
+      );
       expect(result).toEqual([listedKey]);
     });
 
@@ -440,6 +567,18 @@ describe('ApiKeysService', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       revokedAt: null,
     };
+
+    it('conserve les permissions : la rotation ne touche ni canRead, ni canManageDomains, ni canSend, ni purpose (V25, V26)', async () => {
+      findFirst.mockResolvedValue(rotatableKey);
+
+      await service.rotate('user_1', 'key_1');
+
+      expect(Object.keys(capturedUpdateArgs!.data).sort()).toEqual([
+        'keyHash',
+        'prefix',
+        'rotatedAt',
+      ]);
+    });
 
     it('throws 404 when the key does not exist', async () => {
       findFirst.mockResolvedValue(null);

@@ -105,6 +105,14 @@ describe('Facturation - solde lisible par clé API (câblage réel)', () => {
     sessionService.resolve.mockResolvedValue(null);
   });
 
+  const readableKey = (canRead: boolean) =>
+    prisma.apiKey.findUnique.mockResolvedValue({
+      id: 'key_1',
+      revokedAt: null,
+      canRead,
+      user: userRecord,
+    });
+
   const activeKey = () =>
     prisma.apiKey.findUnique.mockResolvedValue({
       id: 'key_1',
@@ -114,6 +122,14 @@ describe('Facturation - solde lisible par clé API (câblage réel)', () => {
 
   it('répond 200 avec le solde pour une clé API valide', async () => {
     activeKey();
+    // total, acheté, offert, débits, remboursements d'envoi
+    prisma.creditEntry.aggregate
+      .mockResolvedValueOnce({ _sum: { delta: 120 } })
+      .mockResolvedValueOnce({ _sum: { delta: 120 } })
+      .mockResolvedValueOnce({ _sum: { delta: 120 } })
+      .mockResolvedValueOnce({ _sum: { delta: -120 } })
+      .mockResolvedValueOnce({ _sum: { delta: 0 } })
+      .mockResolvedValueOnce({ _sum: { delta: 0 } });
 
     const response = await request(app.getHttpServer())
       .get('/v1/billing/balance')
@@ -192,8 +208,39 @@ describe('Facturation - solde lisible par clé API (câblage réel)', () => {
     expect(response.status).toBe(401);
   });
 
+  it('GET /v1/billing/entries : 200 pour une clé avec canRead, forme inchangée (V25)', async () => {
+    readableKey(true);
+
+    const response = await request(app.getHttpServer())
+      .get('/v1/billing/entries')
+      .set('Authorization', `Bearer ${KEY}`);
+
+    expect(response.status).toBe(200);
+    expect(response.body).toEqual({
+      items: [],
+      total: 0,
+      page: 1,
+      limit: 25,
+      totalPages: 0,
+    });
+    const [args] = prisma.creditEntry.findMany.mock.calls[0] as [
+      { where: { userId: string } },
+    ];
+    expect(args.where.userId).toBe('user_1');
+  });
+
+  it('GET /v1/billing/entries : 403 pour une clé sans canRead (V25)', async () => {
+    readableKey(false);
+
+    const response = await request(app.getHttpServer())
+      .get('/v1/billing/entries')
+      .set('Authorization', `Bearer ${KEY}`);
+
+    expect(response.status).toBe(403);
+    expect(prisma.creditEntry.findMany).not.toHaveBeenCalled();
+  });
+
   it.each([
-    '/v1/billing/entries',
     '/v1/billing/packs',
     '/v1/billing/payment-methods',
     '/v1/billing/topup-requests',

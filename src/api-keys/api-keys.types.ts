@@ -1,3 +1,4 @@
+import type { ApiKeyPurpose } from '@prisma/client';
 import type { AuthenticatedRequest } from '../auth';
 import type { CredentialScopeView } from '../domains/credential-scope';
 
@@ -8,6 +9,12 @@ export interface CreateApiKeyResponse extends CredentialScopeView {
   prefix: string;
   /** Autorisation de lecture (journal des envois, domaines), immuable. */
   canRead: boolean;
+  /** Autorisation de gérer les domaines (V25), immuable. */
+  canManageDomains: boolean;
+  /** Autorisation d'envoyer (V26), immuable. */
+  canSend: boolean;
+  /** Usage déclaré (V26) : `MCP` pour une clé de l'espace Assistants IA. */
+  purpose: ApiKeyPurpose;
   key: string;
   createdAt: Date;
 }
@@ -18,6 +25,9 @@ export interface ApiKeySummary extends CredentialScopeView {
   name: string;
   prefix: string;
   canRead: boolean;
+  canManageDomains: boolean;
+  canSend: boolean;
+  purpose: ApiKeyPurpose;
   createdAt: Date;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
@@ -42,4 +52,8 @@ export interface ApiKeyAuthenticatedRequest extends AuthenticatedRequest {
   apiKeyId?: string;
   /** Autorisation de lecture de la clé authentifiée (`ApiKey.canRead`). */
   apiKeyCanRead?: boolean;
+  /** Autorisation de gérer les domaines de la clé authentifiée (V25). */
+  apiKeyCanManageDomains?: boolean;
+  /** Autorisation d'envoyer de la clé authentifiée (V26). */
+  apiKeyCanSend?: boolean;
 }

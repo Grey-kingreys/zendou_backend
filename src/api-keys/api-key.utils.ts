@@ -10,7 +10,14 @@ export const API_KEY_PREFIX = 'zd_live_';
  * octets exigés par E3 (40 caractères n'en donnaient que 238). Le prefixe
  * affiché reste de 12 caractères : la clé s'allonge, pas ce qu'on en montre.
  */
-const RANDOM_PART_LENGTH = 43;
+export const RANDOM_PART_LENGTH = 43;
+
+/**
+ * Longueur de la partie aléatoire des clés émises AVANT E3 (40 caractères
+ * base62, 238 bits). Ces clés restent valides : le garde d'authentification les
+ * retrouve par empreinte, sans contrôle de longueur.
+ */
+export const LEGACY_RANDOM_PART_LENGTH = 40;
 
 /** Longueur du préfixe affiché (`zd_live_` + 4 caractères). */
 export const API_KEY_DISPLAY_PREFIX_LENGTH = 12;

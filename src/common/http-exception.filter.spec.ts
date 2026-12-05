@@ -255,7 +255,7 @@ describe("Filtre d'erreur global — forme du corps, bout en bout", () => {
       ({ where }: { where: { keyHash: string } }) =>
         Promise.resolve(
           where.keyHash === hashApiKey(API_KEY)
-            ? { id: 'ak_1', revokedAt: null, user: ACCOUNT }
+            ? { id: 'ak_1', revokedAt: null, canSend: true, user: ACCOUNT }
             : null,
         ),
     );

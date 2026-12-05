@@ -148,6 +148,11 @@ enum CredentialDomainScope {
   SELECTED
 }
 
+enum ApiKeyPurpose {
+  API
+  MCP
+}
+
 model ApiKey {
   id         String    @id @default(cuid())
   userId     String
@@ -167,6 +172,20 @@ model ApiKey {
   /// Autorisation de lecture (journal des envois, domaines), immuable après
   /// création et conservée par la rotation. `false` pour toute clé existante.
   canRead Boolean @default(false)
+
+  /// Autorisation de gérer les domaines (ajout, vérification) sans session
+  /// (V25). Réservée aux clés de portée ALL, immuable, conservée par la
+  /// rotation. `false` pour toute clé existante.
+  canManageDomains Boolean @default(false)
+
+  /// Autorisation d'envoyer (`POST /v1/emails`) par cette clé (V26). `true`
+  /// pour toute clé existante, immuable, conservée par la rotation.
+  canSend Boolean @default(true)
+
+  /// Usage déclaré à la création (V26) : `MCP` pour une clé créée depuis
+  /// l'espace « Assistants IA ». Simple repère d'affichage, sans effet sur les
+  /// permissions. Immuable, conservé par la rotation.
+  purpose ApiKeyPurpose @default(API)
 
   @@index([userId])
 }

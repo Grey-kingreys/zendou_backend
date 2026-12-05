@@ -13,6 +13,7 @@ import type { AuthUser } from '../auth';
 import { BillingService } from './billing.service';
 import {
   AllowApiKey,
+  AllowApiKeyRead,
   SessionOrApiKeyGuard,
 } from '../common/session-or-api-key.guard';
 import { CreateTopUpRequestDto } from './dto/create-topup-request.dto';
@@ -41,6 +42,7 @@ export class BillingController {
   }
 
   @Get('entries')
+  @AllowApiKeyRead()
   listEntries(
     @Query() query: RawEntriesListQuery,
     @CurrentUser() user: AuthUser,

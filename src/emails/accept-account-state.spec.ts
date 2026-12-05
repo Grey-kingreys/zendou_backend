@@ -99,6 +99,7 @@ describe('Point d’acceptation — état du compte (appel direct au service)', 
     creditEntry,
     email,
     user,
+    $queryRaw: jest.fn().mockResolvedValue([]),
     $transaction: jest.fn(),
   };
 

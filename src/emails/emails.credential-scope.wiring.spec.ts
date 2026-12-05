@@ -48,6 +48,7 @@ const prisma = {
   suppression: { findFirst: jest.fn() },
   creditEntry: { aggregate: jest.fn(), create: jest.fn() },
   email: { create: jest.fn(), count: jest.fn() },
+  $queryRaw: jest.fn().mockResolvedValue([]),
   $transaction: jest.fn(),
 };
 const queue = { add: jest.fn() };
@@ -107,7 +108,7 @@ describe('Portée par domaine d’une clé API (câblage réel via POST /v1/emai
       ({ select }: { select: Record<string, unknown> }) =>
         Promise.resolve(
           'user' in select
-            ? { id: 'key_1', revokedAt: null, user: userRecord }
+            ? { id: 'key_1', revokedAt: null, canSend: true, user: userRecord }
             : scope,
         ),
     );

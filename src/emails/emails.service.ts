@@ -21,6 +21,10 @@ import {
 import type { Queue } from 'bullmq';
 import { EMAIL_NOT_VERIFIED_MESSAGE } from '../auth/email-confirmation.constants';
 import { isEmailConfirmed } from '../auth/email-verified.guard';
+import {
+  lockUserLedger,
+  readLockedBalance,
+} from '../billing/credit-ledger-lock';
 import { PrismaService } from '../prisma/prisma.service';
 import { EMAIL_SEND_QUEUE } from '../queues/queues';
 import {
@@ -34,6 +38,7 @@ import {
   BODY_TOO_LARGE_MESSAGE,
   CREDITS_PER_EMAIL,
   CREDIT_REASON_SEND,
+  CREDIT_REASON_SEND_REFUND,
   DAILY_LIMIT_REACHED_MESSAGE,
   DOMAIN_NOT_VERIFIED_MESSAGE,
   EMAIL_PUBLIC_ID_BYTES,
@@ -254,11 +259,10 @@ export class EmailsService {
    * moitié — mieux vaut un `452 4.5.3` sur le destinataire de trop, que le
    * client peut relivrer, qu'une copie manquante découverte au journal.
    *
-   * La course concurrente (deux connexions simultanées qui passent le contrôle
-   * avant que l'une ne débite) existe à l'identique sur l'API et n'est ni
-   * aggravée ni corrigée ici — hors périmètre B6, §4.7. Sa fenêtre est
-   * refermée autant que possible par le fait que la décision qui fait foi
-   * reste celle de `accept()`, par destinataire, dans sa transaction.
+   * La course concurrente (deux connexions simultanées qui passent ce contrôle
+   * avant que l'une ne débite) est refermée par `accept()` : son débit relit le
+   * solde sous le verrou du compte (V25) et refuse en 402 si besoin. Ce
+   * contrôle-ci reste un échec rapide, sans verrou.
    *
    * @param recipients Nombre total de destinataires du message, celui en cours
    *   d'examen compris.
@@ -472,14 +476,27 @@ export class EmailsService {
       return { id: suppressed.publicId, status: 'suppressed' };
     }
 
-    const balanceBefore = await this.assertSufficientCredits(userId);
+    // Contrôle anticipé (échec rapide, sans verrou) : l'autorité est le
+    // contrôle sous verrou de la transaction ci-dessous.
+    await this.assertSufficientCredits(userId);
     await this.assertDailyLimitNotReached(userId);
 
     const publicId = generateEmailPublicId();
 
     // Création de l'email et débit du crédit indissociables : jamais de
     // ligne facturée sans email, ni d'email envoyé sans être facturé.
+    let balanceBefore = 0;
     const email = await this.prisma.$transaction(async (tx) => {
+      // V25 : le solde ne peut jamais devenir négatif. Verrou de la ligne
+      // User, puis relecture du solde DANS la transaction : des envois
+      // simultanés se sérialisent ici et le dernier crédit ne sert qu'une fois.
+      await lockUserLedger(tx, userId);
+      balanceBefore = await readLockedBalance(tx, userId);
+
+      if (balanceBefore < CREDITS_PER_EMAIL) {
+        throw insufficientCreditsRefusal();
+      }
+
       const created = await tx.email.create({
         data: { ...common, publicId, status: EmailStatus.QUEUED },
         select: { id: true, publicId: true },
@@ -604,7 +621,13 @@ export class EmailsService {
     alertSentAt: Date | null,
   ): Promise<void> {
     const lastCredit = await this.prisma.creditEntry.findFirst({
-      where: { userId, delta: { gt: 0 } },
+      // Un remboursement d'envoi n'est pas un crédit reçu : il ne réarme pas
+      // l'alerte et ne fixe pas le seuil.
+      where: {
+        userId,
+        delta: { gt: 0 },
+        reason: { not: CREDIT_REASON_SEND_REFUND },
+      },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
@@ -1210,12 +1233,7 @@ export class EmailsService {
     const balance = _sum.delta ?? 0;
 
     if (balance < CREDITS_PER_EMAIL * messages) {
-      throw refuse(
-        SEND_REFUSAL.INSUFFICIENT_CREDITS,
-        HttpStatus.PAYMENT_REQUIRED,
-        INSUFFICIENT_CREDITS_MESSAGE,
-        (body) => new HttpException(body, HttpStatus.PAYMENT_REQUIRED),
-      );
+      throw insufficientCreditsRefusal();
     }
 
     return balance;
@@ -1333,6 +1351,16 @@ function refuse<E extends HttpException>(
   });
 
   return exception;
+}
+
+/** Refus 402 « crédits insuffisants », identique avant et sous verrou. */
+function insufficientCreditsRefusal(): HttpException {
+  return refuse(
+    SEND_REFUSAL.INSUFFICIENT_CREDITS,
+    HttpStatus.PAYMENT_REQUIRED,
+    INSUFFICIENT_CREDITS_MESSAGE,
+    (body) => new HttpException(body, HttpStatus.PAYMENT_REQUIRED),
+  );
 }
 
 /**

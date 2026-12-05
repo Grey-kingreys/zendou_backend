@@ -8,20 +8,52 @@ describe('CREDIT_PACKS', () => {
       credits: 1_000,
       amountGnf: 0,
       purchasable: false,
+      legacy: false,
     });
   });
+
+  it.each([
+    ['pack-5000', 1_000, 5_000, '5 000 GNF'],
+    ['pack-10000', 2_500, 10_000, '10 000 GNF'],
+    ['pack-15000', 4_000, 15_000, '15 000 GNF'],
+    ['pack-30000', 9_000, 30_000, '30 000 GNF'],
+    ['pack-50000', 16_500, 50_000, '50 000 GNF'],
+  ])(
+    'exposes %s as purchasable, non legacy, with the right credits/price',
+    (id, credits, amountGnf, label) => {
+      expect(findPack(id)).toEqual({
+        id,
+        label,
+        credits,
+        amountGnf,
+        purchasable: true,
+        legacy: false,
+      });
+    },
+  );
 
   it.each([
     ['starter', 15_000, 50_000],
     ['growth', 30_000, 90_000],
   ])(
-    'exposes %s as purchasable with the right credits/price',
+    'keeps %s as a legacy pack that can be labelled but not bought',
     (id, credits, amountGnf) => {
-      const pack = findPack(id);
-
-      expect(pack).toMatchObject({ credits, amountGnf, purchasable: true });
+      expect(findPack(id)).toMatchObject({
+        credits,
+        amountGnf,
+        purchasable: false,
+        legacy: true,
+      });
     },
   );
+
+  it('flags only starter and growth as legacy', () => {
+    expect(
+      CREDIT_PACKS.filter((pack) => pack.legacy)
+        .map((pack) => pack.id)
+        .sort(),
+    ).toEqual(['growth', 'starter']);
+  });
 
   it('returns undefined for an unknown pack id', () => {
     expect(findPack('does-not-exist')).toBeUndefined();
