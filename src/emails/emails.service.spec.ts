@@ -1157,7 +1157,7 @@ describe('EmailsService', () => {
         string,
       ];
       expect(strings.join('?')).toContain('FROM "User"');
-      expect(strings.join('?')).toContain('FOR UPDATE');
+      expect(strings.join('?')).toContain('FOR NO KEY UPDATE');
       expect(userId).toBe(USER_ID);
     });
 

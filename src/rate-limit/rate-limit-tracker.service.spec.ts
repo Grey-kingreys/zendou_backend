@@ -226,6 +226,27 @@ describe('RateLimitTrackerService', () => {
       });
     });
 
+    it.each([
+      ['mauvais préfixe', `zd_test_${'k'.repeat(43)}`],
+      ['trop courte', 'zd_live_abc'],
+      ['trop longue', `zd_live_${'k'.repeat(44)}`],
+      ['caractères hors alphabet', `zd_live_${'k'.repeat(42)}!`],
+      ['sans forme de clé', 'n-importe-quoi'],
+    ])(
+      'un Bearer mal formé (%s) ne déclenche aucune lecture en base',
+      async (_name, token) => {
+        const tracker = withKeyLookup();
+
+        await expect(
+          tracker.resolvePrimary(
+            { ip: '41.66.10.5', headers: { authorization: `Bearer ${token}` } },
+            TRACKER_KIND.USER,
+          ),
+        ).resolves.toBe('ip:41.66.10.5');
+        expect(findUnique).not.toHaveBeenCalled();
+      },
+    );
+
     it('retombe sur l’IP pour une clé inconnue ou révoquée', async () => {
       const tracker = withKeyLookup();
 

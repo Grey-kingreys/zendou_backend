@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { extractBearerToken } from '../api-keys/api-key.utils';
+import {
+  API_KEY_PREFIX,
+  extractBearerToken,
+  RANDOM_PART_LENGTH,
+} from '../api-keys/api-key.utils';
 import { SecretHashingService } from '../api-keys/secret-hashing.service';
 import { SessionService } from '../auth/session.service';
 import { PrismaService } from '../prisma/prisma.service';
@@ -23,6 +27,11 @@ import type { RateLimitRequest, TrackerKind } from './rate-limit.types';
  * privilégie malgré tout les valeurs déjà posées si elles existent, pour
  * rester correct si l'ordre des gardes changeait un jour.
  */
+/** Forme d'une clé API : préfixe réel et partie aléatoire de longueur fixe. */
+const API_KEY_SHAPE = new RegExp(
+  `^${API_KEY_PREFIX}[0-9A-Za-z]{${RANDOM_PART_LENGTH}}$`,
+);
+
 @Injectable()
 export class RateLimitTrackerService {
   private readonly logger = new Logger(RateLimitTrackerService.name);
@@ -132,7 +141,9 @@ export class RateLimitTrackerService {
       typeof header === 'string' ? header : undefined,
     );
 
-    if (!key) {
+    // Sortie anticipée, avant toute lecture en base : un jeton qui n'a pas la
+    // forme d'une clé Zendou ne peut correspondre à aucune ligne.
+    if (!key || !API_KEY_SHAPE.test(key)) {
       return undefined;
     }
 

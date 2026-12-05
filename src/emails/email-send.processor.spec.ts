@@ -346,6 +346,24 @@ describe('EmailSendProcessor', () => {
       expect(refunds()).toHaveLength(1);
     });
 
+    it('journalise un avertissement explicite quand l’email a disparu, sans lever ni rembourser', async () => {
+      email.findUnique.mockResolvedValue(null);
+      const warn = jest.spyOn(Logger.prototype, 'warn');
+
+      await expect(
+        processor.onFailed(
+          jobFor({}, { attemptsMade: SEND_JOB_ATTEMPTS }),
+          new Error('timeout'),
+        ),
+      ).resolves.toBeUndefined();
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(`Email ${EMAIL_ID} introuvable`),
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(refunds()).toHaveLength(0);
+    });
+
     it('ne rembourse pas un échec transitoire encore à rejouer', async () => {
       driver.send.mockRejectedValue(new SesSendError('TRANSIENT', 'lent'));
 

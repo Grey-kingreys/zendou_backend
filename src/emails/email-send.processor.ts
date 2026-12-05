@@ -203,6 +203,9 @@ export class EmailSendProcessor extends WorkerHost {
     });
 
     if (!email) {
+      this.logger.warn(
+        `Email ${emailId} introuvable : impossible de le marquer en échec ni de rembourser son crédit`,
+      );
       return;
     }
 

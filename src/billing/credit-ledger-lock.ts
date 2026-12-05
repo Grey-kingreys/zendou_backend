@@ -19,13 +19,18 @@ import type { Prisma } from '@prisma/client';
  * une transaction qui attend elle-même un `User`. Une transaction ne prend
  * jamais le verrou d'une commande après celui d'un `User`.
  *
+ * `FOR NO KEY UPDATE` (et non `FOR UPDATE`) : même exclusion mutuelle entre
+ * deux débits (les deux verrous se conflictent), mais sans bloquer les
+ * insertions d'autres tables qui référencent l'utilisateur par clé étrangère
+ * (elles prennent `FOR KEY SHARE`, compatible).
+ *
  * Doit être appelé au début de la transaction, avant toute lecture du solde.
  */
 export async function lockUserLedger(
   tx: Pick<Prisma.TransactionClient, '$queryRaw'>,
   userId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+  await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR NO KEY UPDATE`;
 }
 
 /** Solde du compte lu dans la transaction (à appeler APRÈS `lockUserLedger`). */
