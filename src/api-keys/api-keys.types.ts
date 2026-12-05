@@ -8,6 +8,8 @@ export interface CreateApiKeyResponse extends CredentialScopeView {
   prefix: string;
   /** Autorisation de lecture (journal des envois, domaines), immuable. */
   canRead: boolean;
+  /** Autorisation de gérer les domaines (V25), immuable. */
+  canManageDomains: boolean;
   key: string;
   createdAt: Date;
 }
@@ -18,6 +20,7 @@ export interface ApiKeySummary extends CredentialScopeView {
   name: string;
   prefix: string;
   canRead: boolean;
+  canManageDomains: boolean;
   createdAt: Date;
   lastUsedAt: Date | null;
   revokedAt: Date | null;
@@ -42,4 +45,6 @@ export interface ApiKeyAuthenticatedRequest extends AuthenticatedRequest {
   apiKeyId?: string;
   /** Autorisation de lecture de la clé authentifiée (`ApiKey.canRead`). */
   apiKeyCanRead?: boolean;
+  /** Autorisation de gérer les domaines de la clé authentifiée (V25). */
+  apiKeyCanManageDomains?: boolean;
 }

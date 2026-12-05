@@ -33,6 +33,14 @@ export const API_KEY_FAILURE_WINDOW_MS = 60_000;
 /** Préfixe des clés Redis du compteur d'échecs par IP. */
 export const API_KEY_FAILURE_KEY_PREFIX = 'apikey-fail:';
 
+/** 403 d'une clé API sans `canManageDomains` sur une route de gestion des domaines (V25). */
+export const API_KEY_MANAGE_DOMAINS_FORBIDDEN_MESSAGE =
+  "Cette clé API n'a pas l'autorisation de gérer les domaines : créez une clé avec la gestion des domaines autorisée.";
+
+/** 400 : `canManageDomains` demandé sur une clé à portée sélective (V25). */
+export const API_KEY_MANAGE_DOMAINS_SCOPE_MESSAGE =
+  'La gestion des domaines est réservée aux clés valables pour tous les domaines.';
+
 /** 403 d'une clé API sans `canRead` sur une route de lecture (journal, domaines). */
 export const API_KEY_READ_FORBIDDEN_MESSAGE =
   "Cette clé API n'a pas l'autorisation de lecture : créez une clé avec la lecture autorisée.";

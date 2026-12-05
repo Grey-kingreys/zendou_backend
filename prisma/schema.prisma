@@ -168,6 +168,11 @@ model ApiKey {
   /// création et conservée par la rotation. `false` pour toute clé existante.
   canRead Boolean @default(false)
 
+  /// Autorisation de gérer les domaines (ajout, vérification) sans session
+  /// (V25). Réservée aux clés de portée ALL, immuable, conservée par la
+  /// rotation. `false` pour toute clé existante.
+  canManageDomains Boolean @default(false)
+
   @@index([userId])
 }
 

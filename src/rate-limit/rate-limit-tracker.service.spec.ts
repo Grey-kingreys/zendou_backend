@@ -183,4 +183,73 @@ describe('RateLimitTrackerService', () => {
       expect(peek).not.toHaveBeenCalled();
     });
   });
+
+  describe('clé API sur une route comptée par utilisateur (V25)', () => {
+    const KEY = `zd_live_${'k'.repeat(43)}`;
+    const keyRequest = (): RateLimitRequest => ({
+      ip: '41.66.10.5',
+      headers: { authorization: `Bearer ${KEY}` },
+    });
+    const findUnique = jest.fn();
+    const hashing = {
+      candidateHashes: (secret: string) => [hashApiKey(secret)],
+    };
+
+    const withKeyLookup = (): RateLimitTrackerService =>
+      new RateLimitTrackerService(
+        { peek } as unknown as SessionService,
+        { apiKey: { findUnique } } as never,
+        hashing as never,
+      );
+
+    beforeEach(() => findUnique.mockReset());
+
+    it('compte la clé sur le propriétaire : même compteur que sa session', async () => {
+      findUnique.mockResolvedValue({ userId: 'user-abc', revokedAt: null });
+      peek.mockResolvedValue('user-abc');
+      const tracker = withKeyLookup();
+
+      const viaKey = await tracker.resolvePrimary(
+        keyRequest(),
+        TRACKER_KIND.USER,
+      );
+      const viaSession = await tracker.resolvePrimary(
+        sessionRequest('tok'),
+        TRACKER_KIND.USER,
+      );
+
+      expect(viaKey).toBe('user:user-abc');
+      expect(viaKey).toBe(viaSession);
+      expect(findUnique).toHaveBeenCalledWith({
+        where: { keyHash: hashApiKey(KEY) },
+        select: { userId: true, revokedAt: true },
+      });
+    });
+
+    it('retombe sur l’IP pour une clé inconnue ou révoquée', async () => {
+      const tracker = withKeyLookup();
+
+      findUnique.mockResolvedValue(null);
+      await expect(
+        tracker.resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
+
+      findUnique.mockResolvedValue({
+        userId: 'user-abc',
+        revokedAt: new Date(),
+      });
+      await expect(
+        tracker.resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
+    });
+
+    it('retombe sur l’IP, sans lever, quand la base est indisponible', async () => {
+      findUnique.mockRejectedValue(new Error('db down'));
+      jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+
+      await expect(
+        withKeyLookup().resolvePrimary(keyRequest(), TRACKER_KIND.USER),
+      ).resolves.toBe('ip:41.66.10.5');
+    });
+  });
 });

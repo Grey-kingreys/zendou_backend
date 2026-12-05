@@ -36,4 +36,15 @@ export class CreateApiKeyDto {
   @IsOptional()
   @IsBoolean({ message: 'La permission de lecture doit être un booléen' })
   canRead?: boolean;
+
+  /**
+   * Autorise l'ajout et la vérification de domaines par clé (V25). Absent :
+   * `false`. Réservé aux clés de portée ALL (400 avec `domainIds` non vide).
+   * Immuable après création.
+   */
+  @IsOptional()
+  @IsBoolean({
+    message: 'La permission de gestion des domaines doit être un booléen',
+  })
+  canManageDomains?: boolean;
 }

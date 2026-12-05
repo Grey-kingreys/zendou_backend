@@ -41,6 +41,7 @@ interface AuthenticatedApiKey {
   id: string;
   revokedAt: Date | null;
   canRead: boolean;
+  canManageDomains: boolean;
   user: AuthUserRecord;
 }
 
@@ -106,6 +107,7 @@ export class ApiKeyAuthGuard implements CanActivate {
           id: true,
           revokedAt: true,
           canRead: true,
+          canManageDomains: true,
           user: { select: AUTH_USER_RECORD_SELECT },
         },
       });
@@ -149,6 +151,7 @@ export class ApiKeyAuthGuard implements CanActivate {
     );
     request.apiKeyId = apiKey.id;
     request.apiKeyCanRead = apiKey.canRead;
+    request.apiKeyCanManageDomains = apiKey.canManageDomains;
 
     // Fire-and-forget : ne doit jamais ralentir/bloquer la requête entrante.
     void this.prisma.apiKey

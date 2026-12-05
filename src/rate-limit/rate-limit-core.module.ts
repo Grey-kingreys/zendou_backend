@@ -1,6 +1,7 @@
 import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Redis from 'ioredis';
+import { SecretHashingService } from '../api-keys/secret-hashing.service';
 import { AuthModule } from '../auth/auth.module';
 import { RateLimitPolicyService } from './rate-limit-policy.service';
 import { RateLimitTrackerService } from './rate-limit-tracker.service';
@@ -39,6 +40,7 @@ import { RedisThrottlerStorage } from './redis-throttler.storage';
       },
     },
     RedisThrottlerStorage,
+    SecretHashingService,
     RateLimitTrackerService,
     RateLimitPolicyService,
   ],

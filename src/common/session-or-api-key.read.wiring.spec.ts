@@ -27,6 +27,9 @@ import { AllExceptionsFilter } from './http-exception.filter';
 const READ_FORBIDDEN =
   "Cette clé API n'a pas l'autorisation de lecture : créez une clé avec la lecture autorisée.";
 
+const MANAGE_FORBIDDEN =
+  "Cette clé API n'a pas l'autorisation de gérer les domaines : créez une clé avec la gestion des domaines autorisée.";
+
 /** Double de `ioredis` du compteur d'échecs : ne bloque jamais, garde les clés. */
 class FakeThrottleRedis {
   readonly keys: string[] = [];
@@ -74,6 +77,7 @@ const KEYS = {
   selectedEmpty: keyOf('d'),
   revoked: keyOf('e'),
   suspended: keyOf('f'),
+  manage: keyOf('g'),
   unknown: keyOf('z'),
 };
 
@@ -82,6 +86,7 @@ interface KeyRow {
   keyHash: string;
   revokedAt: Date | null;
   canRead: boolean;
+  canManageDomains: boolean;
   domainScope: 'ALL' | 'SELECTED';
   domains: { domainId: string }[];
   user: typeof user1 | typeof userSuspended;
@@ -93,6 +98,7 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.noRead),
     revokedAt: null,
     canRead: false,
+    canManageDomains: false,
     domainScope: 'ALL',
     domains: [],
     user: user1,
@@ -102,6 +108,7 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.all),
     revokedAt: null,
     canRead: true,
+    canManageDomains: false,
     domainScope: 'ALL',
     domains: [],
     user: user1,
@@ -111,6 +118,7 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.selected),
     revokedAt: null,
     canRead: true,
+    canManageDomains: false,
     domainScope: 'SELECTED',
     domains: [{ domainId: 'dom_a' }],
     user: user1,
@@ -120,6 +128,7 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.selectedEmpty),
     revokedAt: null,
     canRead: true,
+    canManageDomains: false,
     domainScope: 'SELECTED',
     domains: [],
     user: user1,
@@ -129,6 +138,17 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.revoked),
     revokedAt: new Date('2026-02-01T00:00:00.000Z'),
     canRead: true,
+    canManageDomains: false,
+    domainScope: 'ALL',
+    domains: [],
+    user: user1,
+  },
+  {
+    id: 'k_manage',
+    keyHash: hashApiKey(KEYS.manage),
+    revokedAt: null,
+    canRead: false,
+    canManageDomains: true,
     domainScope: 'ALL',
     domains: [],
     user: user1,
@@ -138,6 +158,7 @@ const keyRows: KeyRow[] = [
     keyHash: hashApiKey(KEYS.suspended),
     revokedAt: null,
     canRead: true,
+    canManageDomains: false,
     domainScope: 'ALL',
     domains: [],
     user: userSuspended,
@@ -841,8 +862,6 @@ describe('Lecture par clé API - câblage réel (journal et domaines)', () => {
 
   describe('routes d’écriture et de diagnostic fermées aux clés', () => {
     const cases: [string, string][] = [
-      ['post', '/v1/domains'],
-      ['post', '/v1/domains/dom_a/check'],
       ['get', '/v1/domains/dom_a/dns-check'],
       ['get', '/v1/domains/dom_a/usage'],
       ['delete', '/v1/domains/dom_a'],
@@ -866,6 +885,45 @@ describe('Lecture par clé API - câblage réel (journal et domaines)', () => {
         expect(prisma.$transaction).not.toHaveBeenCalled();
       },
     );
+
+    it.each([
+      ['post', '/v1/domains'],
+      ['post', '/v1/domains/dom_a/check'],
+    ])(
+      'refuse en 403 avec le message dédié une clé avec lecture mais sans canManageDomains sur %s %s',
+      async (method, url) => {
+        const agent = request(app.getHttpServer()) as unknown as Record<
+          string,
+          (path: string) => request.Test
+        >;
+        const response = await agent[method](url)
+          .set('Authorization', `Bearer ${KEYS.all}`)
+          .send({ name: 'pirate.gn' });
+
+        expect(response.status).toBe(403);
+        expect(body(response).message).toBe(MANAGE_FORBIDDEN);
+        expect(prisma.domain.create).not.toHaveBeenCalled();
+        expect(prisma.$transaction).not.toHaveBeenCalled();
+      },
+    );
+
+    it('laisse passer la clé canManageDomains jusqu’au service de création (400 de validation, pas 403)', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/v1/domains')
+        .set('Authorization', `Bearer ${KEYS.manage}`)
+        .send({ name: '' });
+
+      expect(response.status).toBe(400);
+    });
+
+    it('laisse passer la clé canManageDomains sur check, dans le périmètre de son propriétaire (404 d’un domaine d’autrui)', async () => {
+      const response = await request(app.getHttpServer())
+        .post('/v1/domains/dom_x/check')
+        .set('Authorization', `Bearer ${KEYS.manage}`);
+
+      expect(response.status).toBe(404);
+      expect(body(response).message).toBe(DOMAIN_NOT_FOUND_MESSAGE);
+    });
 
     it('refuse une clé sur la gestion des clés API elles-mêmes', async () => {
       const response = await request(app.getHttpServer())

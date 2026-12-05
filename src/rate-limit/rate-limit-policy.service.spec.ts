@@ -119,6 +119,13 @@ describe('buildRateLimitPolicies', () => {
     });
 
     expect(
+      policies[RATE_LIMIT_POLICY.DOMAIN_CREATE].windows[RATE_LIMIT_WINDOW.HOUR],
+    ).toEqual({
+      limit: 10,
+      ttl: HOUR_WINDOW_MS,
+    });
+
+    expect(
       policies[RATE_LIMIT_POLICY.SNS_WEBHOOK].windows[RATE_LIMIT_WINDOW.MINUTE],
     ).toEqual({
       limit: RATE_LIMIT_DEFAULTS.SNS_PER_MINUTE,
@@ -229,6 +236,9 @@ describe('buildRateLimitPolicies', () => {
     expect(policies[RATE_LIMIT_POLICY.DOMAIN_CHECK].tracker).toBe(
       TRACKER_KIND.USER,
     );
+    expect(policies[RATE_LIMIT_POLICY.DOMAIN_CREATE].tracker).toBe(
+      TRACKER_KIND.USER,
+    );
     expect(policies[RATE_LIMIT_POLICY.DNS_CHECK].tracker).toBe(
       TRACKER_KIND.USER,
     );
@@ -253,6 +263,7 @@ describe('buildRateLimitPolicies', () => {
       'RATE_LIMIT_DEFAULT_PER_MINUTE',
       'RATE_LIMIT_DNS_CHECK_PER_HOUR',
       'RATE_LIMIT_DOMAIN_CHECK_PER_HOUR',
+      'RATE_LIMIT_DOMAIN_CREATE_PER_HOUR',
       'RATE_LIMIT_EMAILS_PER_MINUTE',
       'RATE_LIMIT_GOOGLE_AUTH_PER_MINUTE',
       'RATE_LIMIT_LOGIN_PER_HOUR',
@@ -280,6 +291,9 @@ describe('RateLimitPolicyService', () => {
     ).toBe(RATE_LIMIT_POLICY.CHANGE_PASSWORD);
     expect(resolver.policyFor(contextOf(EmailsController, 'send')).id).toBe(
       RATE_LIMIT_POLICY.EMAIL_SEND,
+    );
+    expect(resolver.policyFor(contextOf(DomainsController, 'create')).id).toBe(
+      RATE_LIMIT_POLICY.DOMAIN_CREATE,
     );
     expect(resolver.policyFor(contextOf(DomainsController, 'check')).id).toBe(
       RATE_LIMIT_POLICY.DOMAIN_CHECK,
