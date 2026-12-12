@@ -10,7 +10,7 @@ import { HealthService, HealthStatus } from './health.service';
 
 /**
  * Sonde de santé — **exemptée** de limitation de débit : le `HEALTHCHECK` du
- * Dockerfile l'appelle toutes les 30 secondes, indéfiniment. Comptée, elle
+ * Dockerfile l'appelle toutes les 10 secondes, indéfiniment. Comptée, elle
  * finirait par épuiser son propre quota et ferait passer le conteneur en
  * *unhealthy*, provoquant exactement l'indisponibilité qu'on cherche à
  * éviter.
