@@ -15,7 +15,6 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { Request, Response } from 'express';
 import { extractBearerToken } from '../api-keys/api-key.utils';
 import { resolveClientIp } from '../rate-limit/rate-limit.identity';
-import type { RateLimitRequest } from '../rate-limit/rate-limit.types';
 import { McpAuthGuard } from './mcp-auth.guard';
 import { ZendouClient } from './mcp.client';
 import { createMcpServer, MCP_SERVER_VERSION } from './mcp.server';
@@ -66,7 +65,7 @@ export class McpController {
       apiKey,
       apiUrl: this.internalApiUrl,
       userAgent: `zendou-mcp-http/${MCP_SERVER_VERSION}`,
-      forwardedFor: resolveClientIp(req as unknown as RateLimitRequest),
+      forwardedFor: resolveClientIp(req),
     });
     const server = createMcpServer(client);
     const transport = new StreamableHTTPServerTransport({

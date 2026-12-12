@@ -101,11 +101,25 @@ export class OAuthStore {
     return OAuthStore.parse(await this.redis.getdel(key.code(code)));
   }
 
-  async saveTokens(access: string, refresh: string, grant: Grant): Promise<void> {
+  async saveTokens(
+    access: string,
+    refresh: string,
+    grant: Grant,
+  ): Promise<void> {
     await this.redis
       .multi()
-      .set(key.access(access), JSON.stringify(grant), 'EX', OAUTH_TTL.ACCESS_TOKEN)
-      .set(key.refresh(refresh), JSON.stringify(grant), 'EX', OAUTH_TTL.REFRESH_TOKEN)
+      .set(
+        key.access(access),
+        JSON.stringify(grant),
+        'EX',
+        OAUTH_TTL.ACCESS_TOKEN,
+      )
+      .set(
+        key.refresh(refresh),
+        JSON.stringify(grant),
+        'EX',
+        OAUTH_TTL.REFRESH_TOKEN,
+      )
       .exec();
   }
 

@@ -185,8 +185,7 @@ export class ZendouClient {
     const errors = Array.isArray(body.errors)
       ? body.errors.filter((e): e is string => typeof e === 'string')
       : [];
-    let message =
-      rawMessage ?? errors[0] ?? `Erreur HTTP ${response.status}.`;
+    let message = rawMessage ?? errors[0] ?? `Erreur HTTP ${response.status}.`;
     // Le backend garantit message === errors.join(' ') : on n'ajoute que ce
     // que message ne contient pas.
     const extra = errors.filter((e) => !message.includes(e));

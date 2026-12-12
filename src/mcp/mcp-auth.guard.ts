@@ -41,9 +41,7 @@ export class McpAuthGuard implements CanActivate {
       if (token?.startsWith(ACCESS_TOKEN_PREFIX)) {
         const apiKey = await this.oauth.resolveAccessToken(token);
         if (!apiKey) {
-          throw new UnauthorizedException(
-            'Jeton OAuth invalide ou expiré.',
-          );
+          throw new UnauthorizedException('Jeton OAuth invalide ou expiré.');
         }
         req.headers.authorization = `Bearer ${apiKey}`;
       }

@@ -75,7 +75,7 @@ function permissionsToScopes(p: ConsentPermissions): string[] {
     p.canRead && OAUTH_SCOPES.READ,
     p.canSend && OAUTH_SCOPES.SEND,
     p.canManageDomains && OAUTH_SCOPES.DOMAINS,
-  ].filter((s): s is string => Boolean(s));
+  ].filter((s): s is Exclude<typeof s, false> => Boolean(s));
 }
 
 /**
@@ -127,6 +127,7 @@ export class OAuthService {
     const rawName = str(body, 'client_name') ?? 'Client MCP';
     const clientName =
       rawName
+        // eslint-disable-next-line no-control-regex
         .replace(/[\u0000-\u001f\u007f<>]/g, '')
         .trim()
         .slice(0, DCR_LIMITS.MAX_CLIENT_NAME_LENGTH) || 'Client MCP';
@@ -168,8 +169,14 @@ export class OAuthService {
     if (!client || !clientId) {
       throw new OAuthError('invalid_client', 'Client inconnu ou expiré.');
     }
-    if (!redirectUri || !matchesRegisteredRedirect(redirectUri, client.redirectUris)) {
-      throw new OAuthError('invalid_request', 'Adresse de retour non enregistrée pour ce client.');
+    if (
+      !redirectUri ||
+      !matchesRegisteredRedirect(redirectUri, client.redirectUris)
+    ) {
+      throw new OAuthError(
+        'invalid_request',
+        'Adresse de retour non enregistrée pour ce client.',
+      );
     }
 
     const state = str(query, 'state');
@@ -177,24 +184,34 @@ export class OAuthService {
       withParams(redirectUri, { error, error_description: description, state });
 
     if (str(query, 'response_type') !== 'code') {
-      return fail('unsupported_response_type', 'Seul response_type=code est accepté.');
+      return fail(
+        'unsupported_response_type',
+        'Seul response_type=code est accepté.',
+      );
     }
     const codeChallenge = str(query, 'code_challenge');
     if (!codeChallenge || str(query, 'code_challenge_method') !== 'S256') {
-      return fail('invalid_request', 'PKCE avec code_challenge_method=S256 est obligatoire.');
+      return fail(
+        'invalid_request',
+        'PKCE avec code_challenge_method=S256 est obligatoire.',
+      );
     }
     if (!/^[A-Za-z0-9\-_]{43}$/.test(codeChallenge)) {
       return fail('invalid_request', 'code_challenge invalide.');
     }
     const resource = str(query, 'resource');
-    if (resource && resource.replace(/\/+$/, '') !== this.config.resource.replace(/\/+$/, '')) {
+    if (
+      resource &&
+      resource.replace(/\/+$/, '') !== this.config.resource.replace(/\/+$/, '')
+    ) {
       return fail('invalid_target', 'Ressource inconnue.');
     }
 
     const requested = (str(query, 'scope') ?? '').split(' ').filter(Boolean);
     const known = requested.filter((s) => SUPPORTED_SCOPES.includes(s));
     const unknownOnly =
-      requested.filter((s) => s !== 'offline_access').length > 0 && known.length === 0;
+      requested.filter((s) => s !== 'offline_access').length > 0 &&
+      known.length === 0;
     if (unknownOnly) {
       return fail('invalid_scope', 'Aucune portée reconnue.');
     }
@@ -216,9 +233,13 @@ export class OAuthService {
   async describeRequest(requestId: string): Promise<ConsentView> {
     this.requireEnabled();
     const request = await this.store.getRequest(requestId);
-    const client = request ? await this.store.getClient(request.clientId) : null;
+    const client = request
+      ? await this.store.getClient(request.clientId)
+      : null;
     if (!request || !client) {
-      throw new NotFoundException('Cette demande de connexion a expiré. Relancez-la depuis votre application.');
+      throw new NotFoundException(
+        'Cette demande de connexion a expiré. Relancez-la depuis votre application.',
+      );
     }
     return {
       clientName: client.clientName,
@@ -235,9 +256,13 @@ export class OAuthService {
   ): Promise<{ redirectUrl: string }> {
     const key = this.requireEnabled();
     const request = await this.store.takeRequest(requestId);
-    const client = request ? await this.store.getClient(request.clientId) : null;
+    const client = request
+      ? await this.store.getClient(request.clientId)
+      : null;
     if (!request || !client) {
-      throw new NotFoundException('Cette demande de connexion a expiré. Relancez-la depuis votre application.');
+      throw new NotFoundException(
+        'Cette demande de connexion a expiré. Relancez-la depuis votre application.',
+      );
     }
 
     // Lève une 400 lisible si aucune permission n'est cochée : la demande est
@@ -292,7 +317,10 @@ export class OAuthService {
     const grantType = str(body, 'grant_type');
     if (grantType === 'authorization_code') return this.exchangeCode(body);
     if (grantType === 'refresh_token') return this.refresh(body);
-    throw new OAuthError('unsupported_grant_type', 'grant_type non pris en charge.');
+    throw new OAuthError(
+      'unsupported_grant_type',
+      'grant_type non pris en charge.',
+    );
   }
 
   private async exchangeCode(body: Params): Promise<TokenResponse> {
@@ -301,7 +329,10 @@ export class OAuthService {
     const verifier = str(body, 'code_verifier');
     const redirectUri = str(body, 'redirect_uri');
     if (!code || !clientId || !verifier) {
-      throw new OAuthError('invalid_request', 'code, client_id et code_verifier sont requis.');
+      throw new OAuthError(
+        'invalid_request',
+        'code, client_id et code_verifier sont requis.',
+      );
     }
     const record = await this.store.takeCode(code);
     if (
@@ -310,7 +341,10 @@ export class OAuthService {
       (redirectUri !== undefined && redirectUri !== record.redirectUri) ||
       !verifyPkceS256(verifier, record.codeChallenge)
     ) {
-      throw new OAuthError('invalid_grant', 'Code invalide, expiré ou déjà utilisé.');
+      throw new OAuthError(
+        'invalid_grant',
+        'Code invalide, expiré ou déjà utilisé.',
+      );
     }
     return this.issue({
       clientId: record.clientId,
@@ -325,11 +359,17 @@ export class OAuthService {
     const token = str(body, 'refresh_token');
     const clientId = str(body, 'client_id');
     if (!token || !token.startsWith(REFRESH_TOKEN_PREFIX)) {
-      throw new OAuthError('invalid_grant', 'Jeton de rafraîchissement invalide.');
+      throw new OAuthError(
+        'invalid_grant',
+        'Jeton de rafraîchissement invalide.',
+      );
     }
     const grant = await this.store.takeRefresh(token);
     if (!grant || (clientId !== undefined && clientId !== grant.clientId)) {
-      throw new OAuthError('invalid_grant', 'Jeton de rafraîchissement invalide ou expiré.');
+      throw new OAuthError(
+        'invalid_grant',
+        'Jeton de rafraîchissement invalide ou expiré.',
+      );
     }
     // La clé portée doit toujours être valable : révoquée ou régénérée depuis
     // le tableau de bord, la connexion s'arrête et le client doit la refaire.
@@ -342,7 +382,10 @@ export class OAuthService {
       apiKey.revokedAt ||
       (apiKey.rotatedAt && apiKey.rotatedAt > new Date(grant.grantedAt))
     ) {
-      throw new OAuthError('invalid_grant', 'La clé liée à cette connexion a été révoquée.');
+      throw new OAuthError(
+        'invalid_grant',
+        'La clé liée à cette connexion a été révoquée.',
+      );
     }
     return this.issue(grant);
   }

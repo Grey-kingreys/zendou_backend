@@ -281,7 +281,10 @@ const baseEnvSchema = z.object({
    * `http://127.0.0.1:PORT`, sans repasser par Traefik. Seuls `https://` et
    * `http://` vers `localhost` ou `127.0.0.1` sont acceptés.
    */
-  MCP_INTERNAL_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+  MCP_INTERNAL_API_URL: z.preprocess(
+    emptyToUndefined,
+    z.string().url().optional(),
+  ),
 
   /**
    * URL publique exacte du serveur MCP, annoncée aux clients OAuth comme

@@ -34,7 +34,10 @@ export const OAUTH_SCOPES = {
 export const SUPPORTED_SCOPES: string[] = Object.values(OAUTH_SCOPES);
 
 /** Portées accordées par défaut quand le client n'en demande aucune. */
-export const DEFAULT_SCOPES: string[] = [OAUTH_SCOPES.READ, OAUTH_SCOPES.DOMAINS];
+export const DEFAULT_SCOPES: string[] = [
+  OAUTH_SCOPES.READ,
+  OAUTH_SCOPES.DOMAINS,
+];
 
 /** Garde-fous sur l'enregistrement dynamique des clients. */
 export const DCR_LIMITS = {

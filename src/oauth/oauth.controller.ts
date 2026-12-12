@@ -64,9 +64,7 @@ export class OAuthController {
   @Get('authorize')
   async authorize(@Req() req: Request, @Res() res: Response): Promise<void> {
     try {
-      const location = await this.oauth.authorize(
-        req.query as Record<string, unknown>,
-      );
+      const location = await this.oauth.authorize(req.query);
       res.redirect(HttpStatus.FOUND, location);
     } catch (err) {
       this.sendError(res, err);

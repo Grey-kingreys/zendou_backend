@@ -8,6 +8,7 @@ import { ZendouError } from './mcp.client';
 type Obj = Record<string, unknown>;
 
 const str = (v: unknown): string =>
+  // eslint-disable-next-line @typescript-eslint/no-base-to-string
   v === null || v === undefined || v === '' ? '-' : String(v);
 
 const asObj = (v: unknown): Obj =>

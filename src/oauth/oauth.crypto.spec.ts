@@ -46,9 +46,13 @@ describe('oauth.crypto', () => {
 });
 
 describe('oauth-redirect', () => {
-  it('accepte https et la boucle locale en http, rien d\'autre', () => {
-    expect(isAcceptableRedirectUri('https://claude.ai/api/mcp/auth_callback')).toBe(true);
-    expect(isAcceptableRedirectUri('http://localhost:33418/callback')).toBe(true);
+  it("accepte https et la boucle locale en http, rien d'autre", () => {
+    expect(
+      isAcceptableRedirectUri('https://claude.ai/api/mcp/auth_callback'),
+    ).toBe(true);
+    expect(isAcceptableRedirectUri('http://localhost:33418/callback')).toBe(
+      true,
+    );
     expect(isAcceptableRedirectUri('http://127.0.0.1/callback')).toBe(true);
     expect(isAcceptableRedirectUri('http://exemple.com/callback')).toBe(false);
     expect(isAcceptableRedirectUri('https://exemple.com/cb#frag')).toBe(false);
@@ -61,15 +65,31 @@ describe('oauth-redirect', () => {
       'https://claude.ai/api/mcp/auth_callback',
       'http://localhost/callback',
     ];
-    expect(matchesRegisteredRedirect('https://claude.ai/api/mcp/auth_callback', registered)).toBe(true);
-    expect(matchesRegisteredRedirect('https://claude.ai/api/mcp/autre', registered)).toBe(false);
-    expect(matchesRegisteredRedirect('http://localhost:51234/callback', registered)).toBe(true);
-    expect(matchesRegisteredRedirect('http://localhost:51234/autre', registered)).toBe(false);
-    expect(matchesRegisteredRedirect('http://127.0.0.1:51234/callback', registered)).toBe(false);
+    expect(
+      matchesRegisteredRedirect(
+        'https://claude.ai/api/mcp/auth_callback',
+        registered,
+      ),
+    ).toBe(true);
+    expect(
+      matchesRegisteredRedirect('https://claude.ai/api/mcp/autre', registered),
+    ).toBe(false);
+    expect(
+      matchesRegisteredRedirect('http://localhost:51234/callback', registered),
+    ).toBe(true);
+    expect(
+      matchesRegisteredRedirect('http://localhost:51234/autre', registered),
+    ).toBe(false);
+    expect(
+      matchesRegisteredRedirect('http://127.0.0.1:51234/callback', registered),
+    ).toBe(false);
   });
 
   it('ajoute des paramètres sans écraser la requête existante', () => {
-    const url = withParams('https://a.test/cb?x=1', { code: 'c', state: undefined });
+    const url = withParams('https://a.test/cb?x=1', {
+      code: 'c',
+      state: undefined,
+    });
     expect(url).toBe('https://a.test/cb?x=1&code=c');
   });
 });

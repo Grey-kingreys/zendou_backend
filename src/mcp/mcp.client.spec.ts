@@ -1,4 +1,9 @@
-import { checkApiUrl, normalizeApiUrl, ZendouClient, ZendouError } from './mcp.client';
+import {
+  checkApiUrl,
+  normalizeApiUrl,
+  ZendouClient,
+  ZendouError,
+} from './mcp.client';
 import { describeError, formatDomainCheck } from './mcp.format';
 
 const KEY = 'zd_live_testkey1234567890';
@@ -32,12 +37,12 @@ describe('mcp.client', () => {
       apiUrl: 'http://127.0.0.1:4000',
       userAgent: 'zendou-mcp-http/test',
       forwardedFor: '203.0.113.7',
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl,
     });
 
-    await expect(
-      client.request('GET', '/v1/billing/balance'),
-    ).resolves.toEqual({ balance: 3 });
+    await expect(client.request('GET', '/v1/billing/balance')).resolves.toEqual(
+      { balance: 3 },
+    );
 
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [
       URL,
@@ -59,10 +64,12 @@ describe('mcp.client', () => {
       apiKey: KEY,
       apiUrl: 'http://127.0.0.1:4000',
       userAgent: 'test',
-      fetchImpl: fetchImpl as unknown as typeof fetch,
+      fetchImpl: fetchImpl,
     });
 
-    const err = await client.request('GET', '/v1/domains').catch((e) => e);
+    const err = await client
+      .request('GET', '/v1/domains')
+      .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ZendouError);
     expect((err as ZendouError).status).toBe(403);
     expect((err as ZendouError).message).not.toContain(KEY);

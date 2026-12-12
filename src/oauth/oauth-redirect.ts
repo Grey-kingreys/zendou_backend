@@ -13,7 +13,9 @@ function parse(uri: string): URL | null {
 /** Vrai pour une adresse de retour `http://` vers la machine locale. */
 export function isLoopbackRedirect(uri: string): boolean {
   const url = parse(uri);
-  return url !== null && url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname);
+  return (
+    url !== null && url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)
+  );
 }
 
 /**
