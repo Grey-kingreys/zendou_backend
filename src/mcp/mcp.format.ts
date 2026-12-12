@@ -1,3 +1,4 @@
+import { getDomain } from 'tldts';
 import { ZendouError } from './mcp.client';
 
 /**
@@ -94,43 +95,89 @@ export function formatDomainList(raw: unknown): string {
   return `${items.length} domaine(s) :\n${lines.join('\n')}`;
 }
 
+const PURPOSE_ORDER = ['MX', 'SPF', 'DMARC'];
+
+function purposeRank(r: Obj): number {
+  const i = PURPOSE_ORDER.indexOf(str(r.purpose));
+  return i === -1 ? PURPOSE_ORDER.length : i;
+}
+
 function formatRecords(
   title: string,
   records: unknown,
   withPurpose: boolean,
-): string[] {
-  const list = asList(records);
-  if (list.length === 0) return [`${title} : aucun.`];
+  start: number,
+  zone: string | null,
+): { lines: string[]; next: number } {
+  let list = asList(records);
+  if (withPurpose) {
+    // tri stable : les purposes inconnus restent à la fin dans leur ordre d'origine
+    list = list
+      .map((r, i) => ({ r, i }))
+      .sort((x, y) => purposeRank(x.r) - purposeRank(y.r) || x.i - y.i)
+      .map((x) => x.r);
+  }
+  if (list.length === 0) return { lines: [`${title} : aucun.`], next: start };
   const out = [`${title} :`];
+  let n = start;
   for (const r of list) {
     const prio =
       r.priority !== undefined && r.priority !== null
         ? `, priorité ${str(r.priority)}`
         : '';
-    out.push(`- Type ${str(r.type)}, nom ${str(r.name)}${prio}`);
-    out.push(`  Valeur : ${str(r.value)}`);
-    if (withPurpose) {
-      if (r.purpose) out.push(`  Rôle : ${str(r.purpose)}`);
-      if (r.note) out.push(`  Note : ${str(r.note)}`);
+    const full = str(r.name).replace(/\.$/, '');
+    let rel = full;
+    if (zone) {
+      if (full === zone) rel = '@';
+      else if (full.endsWith(`.${zone}`)) {
+        rel = full.slice(0, -(zone.length + 1));
+      }
     }
+    out.push('');
+    out.push(`Enregistrement ${n} : ${str(r.type)}${prio}`);
+    out.push(`Nom (nom complet : ${full}) :`);
+    out.push('```', rel, '```');
+    out.push('Valeur :');
+    out.push('```', str(r.value), '```');
+    if (withPurpose) {
+      if (r.purpose) out.push(`Rôle : ${str(r.purpose)}`);
+      if (r.note) out.push(`Note : ${str(r.note)}`);
+    }
+    n++;
   }
-  return out;
+  return { lines: out, next: n };
 }
 
 export function formatDomain(raw: unknown): string {
   const d = asObj(raw);
+  const zone = getDomain(str(d.name));
+  const required = formatRecords(
+    'Enregistrements DNS requis (DKIM)',
+    d.dkimRecords,
+    false,
+    1,
+    zone,
+  );
+  const recommended = formatRecords(
+    'Enregistrements DNS recommandés (MAIL FROM MX et SPF, DMARC)',
+    d.recommendedRecords,
+    true,
+    required.next,
+    zone,
+  );
   return [
     `Domaine ${str(d.name)} (id ${str(d.id)})`,
     `Statut : ${str(d.status)}`,
     `Vérifié le : ${str(d.verifiedAt)}`,
     `Créé le : ${str(d.createdAt)}`,
     `Domaine MAIL FROM : ${str(d.mailFromDomain)} (statut ${str(d.mailFromStatus)})`,
-    ...formatRecords('Enregistrements DNS requis (DKIM)', d.dkimRecords, false),
-    ...formatRecords(
-      'Enregistrements DNS recommandés',
-      d.recommendedRecords,
-      true,
-    ),
+    ...(zone
+      ? [
+          `Zone DNS supposée : ${zone} (les noms ci-dessous sont relatifs à cette zone ; si votre zone est le domaine lui-même, utilisez le nom complet).`,
+        ]
+      : []),
+    ...required.lines,
+    ...recommended.lines,
   ].join('\n');
 }
 
