@@ -49,6 +49,12 @@ COPY src ./src
 RUN npx prisma generate
 RUN npm run build
 
+# Empreinte de build lue par /health (champ version). Si rien n'a changé dans
+# src, la couche est réutilisée et builtAt reste celui de la build précédente :
+# c'est correct, le code est identique.
+ARG GIT_COMMIT_SHA=
+RUN node -e "require('fs').writeFileSync('dist/build-info.json', JSON.stringify({commit: process.env.GIT_COMMIT_SHA || null, builtAt: new Date().toISOString()}))"
+
 # ---------------------------------------------------------------------------
 FROM node:22-alpine AS runtime
 WORKDIR /app
@@ -92,7 +98,7 @@ EXPOSE 4000
 # 587/465/2525 : relais SMTP entrant (B6), inertes tant que SMTP_RELAY_ENABLED n'est pas "true"
 EXPOSE 587 465 2525
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+HEALTHCHECK --interval=10s --timeout=5s --start-period=120s --retries=3 \
   CMD node -e "require('http').get({host:'127.0.0.1',port:process.env.PORT||4000,path:'/health',timeout:4000},(res)=>{process.exit(res.statusCode===200?0:1)}).on('error',()=>process.exit(1))"
 
 # Migrations appliquées au démarrage du conteneur, avant de lancer le

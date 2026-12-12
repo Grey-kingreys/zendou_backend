@@ -1,5 +1,7 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { readFileSync } from 'node:fs';
+import * as path from 'node:path';
 import Redis from 'ioredis';
 import { PrismaService } from '../prisma/prisma.service';
 import { SmtpServerService } from '../smtp/smtp-server.service';
@@ -9,18 +11,56 @@ export interface HealthStatus {
   db: 'ok' | 'down';
   redis: 'ok' | 'down';
   smtp: 'ok' | 'down' | 'disabled';
+  version: HealthVersion;
 }
+
+export interface BuildInfo {
+  commit: string | null;
+  builtAt: string | null;
+}
+
+export interface HealthVersion extends BuildInfo {
+  startedAt: string;
+}
+
+/**
+ * Lit `build-info.json` (écrit par le Dockerfile dans `dist/`). Ne lève
+ * jamais : fichier absent, illisible, JSON invalide ou champs de mauvais type
+ * donnent `null` (cas normal en dev, où le fichier n'existe pas).
+ */
+export function readBuildInfo(filePath: string): BuildInfo {
+  const empty: BuildInfo = { commit: null, builtAt: null };
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+    if (typeof parsed !== 'object' || parsed === null) return empty;
+    const { commit, builtAt } = parsed as Record<string, unknown>;
+    return {
+      commit: typeof commit === 'string' && commit !== '' ? commit : null,
+      builtAt: typeof builtAt === 'string' ? builtAt : null,
+    };
+  } catch {
+    return empty;
+  }
+}
+
+// Depuis dist/health/health.service.js : dist/build-info.json.
+const BUILD_INFO_PATH = path.join(__dirname, '..', 'build-info.json');
 
 @Injectable()
 export class HealthService implements OnModuleDestroy {
   private readonly logger = new Logger(HealthService.name);
   private readonly redisClient: Redis;
+  private readonly version: HealthVersion;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly configService: ConfigService,
     private readonly smtpServerService: SmtpServerService,
   ) {
+    this.version = {
+      ...readBuildInfo(BUILD_INFO_PATH),
+      startedAt: new Date(Date.now() - process.uptime() * 1000).toISOString(),
+    };
     this.redisClient = new Redis(configService.get<string>('REDIS_URL')!, {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
@@ -44,7 +84,7 @@ export class HealthService implements OnModuleDestroy {
     const status =
       db === 'ok' && redis === 'ok' && smtp !== 'down' ? 'ok' : 'error';
 
-    return { status, db, redis, smtp };
+    return { status, db, redis, smtp, version: this.version };
   }
 
   private async checkDb(): Promise<'ok' | 'down'> {
