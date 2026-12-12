@@ -175,8 +175,10 @@ export function setupApp(
   // pile à l'attaquant ne sert qu'à lui.
   app.disable('x-powered-by');
 
+  // `mcp` hors préfixe : l'URL publique du serveur MCP distant est
+  // `https://api.zendou.app/mcp`, indépendante des versions de l'API REST.
   app.setGlobalPrefix('v1', {
-    exclude: ['health'],
+    exclude: ['health', 'mcp'],
   });
 
   // Notifications du hub Djomy (V24) : la signature porte sur les octets

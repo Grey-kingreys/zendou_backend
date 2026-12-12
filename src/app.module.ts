@@ -22,6 +22,7 @@ import { SeedModule } from './seed/seed.module';
 import { RateLimitModule } from './rate-limit';
 import { RetentionModule } from './retention/retention.module';
 import { EMAIL_SEND_QUEUE } from './queues/queues';
+import { McpModule } from './mcp/mcp.module';
 
 @Module({
   imports: [
@@ -64,6 +65,8 @@ import { EMAIL_SEND_QUEUE } from './queues/queues';
     // Anonymisation et traitement quotidien des comptes inactifs (ANON-1).
     AccountLifecycleModule,
     SeedModule,
+    // Serveur MCP distant (`POST /mcp`), authentifié par clé API.
+    McpModule,
   ],
 })
 export class AppModule {}

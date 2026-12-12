@@ -275,6 +275,14 @@ const baseEnvSchema = z.object({
     )
     .default(DEFAULT_TRUST_PROXY_HOPS),
 
+  /**
+   * Adresse de l'API appelée par le serveur MCP distant (`POST /mcp`) pour
+   * exécuter les outils. **Optionnelle** : par défaut, la boucle locale
+   * `http://127.0.0.1:PORT`, sans repasser par Traefik. Seuls `https://` et
+   * `http://` vers `localhost` ou `127.0.0.1` sont acceptés.
+   */
+  MCP_INTERNAL_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+
   // ─── Limitation de débit (valeurs par défaut : rate-limit.constants.ts) ───
   RATE_LIMIT_DEFAULT_PER_MINUTE: positiveIntFromEnv(
     RATE_LIMIT_DEFAULTS.DEFAULT_PER_MINUTE,
