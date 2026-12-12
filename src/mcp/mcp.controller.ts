@@ -13,10 +13,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { Request, Response } from 'express';
-import { ApiKeyAuthGuard } from '../api-keys';
 import { extractBearerToken } from '../api-keys/api-key.utils';
 import { resolveClientIp } from '../rate-limit/rate-limit.identity';
 import type { RateLimitRequest } from '../rate-limit/rate-limit.types';
+import { McpAuthGuard } from './mcp-auth.guard';
 import { ZendouClient } from './mcp.client';
 import { createMcpServer, MCP_SERVER_VERSION } from './mcp.server';
 
@@ -36,15 +36,17 @@ const METHOD_NOT_ALLOWED_BODY = {
  *
  * URL : `https://api.zendou.app/mcp` (hors préfixe `/v1`, voir
  * `app-setup.ts`). Authentification : `Authorization: Bearer zd_live_...`,
- * la même clé API que pour l'API REST, vérifiée par `ApiKeyAuthGuard` (401,
- * 403 compte suspendu, 429 sur trop d'échecs par IP) avant toute réponse MCP.
+ * la même clé API que pour l'API REST, ou un jeton OAuth `zd_oat_...` que
+ * `McpAuthGuard` traduit en la clé qu'il porte. Dans les deux cas,
+ * `ApiKeyAuthGuard` décide (401, 403 compte suspendu, 429 sur trop d'échecs
+ * par IP) avant toute réponse MCP.
  *
  * Chaque requête crée un serveur MCP lié à la clé de l'appelant, qui appelle
  * l'API en boucle locale : permissions de la clé, crédits et limites de débit
  * restent ceux de l'API, sans aucune logique dupliquée ici.
  */
 @Controller('mcp')
-@UseGuards(ApiKeyAuthGuard)
+@UseGuards(McpAuthGuard)
 export class McpController {
   private readonly logger = new Logger(McpController.name);
   private readonly internalApiUrl: string;
@@ -58,7 +60,7 @@ export class McpController {
 
   @Post()
   async handle(@Req() req: Request, @Res() res: Response): Promise<void> {
-    // Le garde a déjà validé la présence et la validité de la clé.
+    // Le garde a déjà validé la clé (et remplacé un jeton OAuth par elle).
     const apiKey = extractBearerToken(req.headers.authorization) ?? '';
     const client = new ZendouClient({
       apiKey,

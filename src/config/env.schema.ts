@@ -283,6 +283,29 @@ const baseEnvSchema = z.object({
    */
   MCP_INTERNAL_API_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
 
+  /**
+   * URL publique exacte du serveur MCP, annoncée aux clients OAuth comme
+   * `resource`. **Optionnelle** : `https://api.zendou.app/mcp` par défaut.
+   * L'émetteur OAuth est son origine.
+   */
+  MCP_PUBLIC_URL: z.preprocess(emptyToUndefined, z.string().url().optional()),
+
+  /**
+   * Clé de chiffrement des clés API portées par les jetons OAuth : 32 octets
+   * encodés en base64 (`openssl rand -base64 32`). **Optionnelle** : absente,
+   * la connexion OAuth est désactivée et `/mcp` n'accepte que les clés API.
+   * La changer déconnecte tous les clients OAuth.
+   */
+  OAUTH_ENCRYPTION_KEY: z.preprocess(
+    emptyToUndefined,
+    z
+      .string()
+      .refine((value) => Buffer.from(value, 'base64').length === 32, {
+        message: 'OAUTH_ENCRYPTION_KEY doit faire 32 octets encodés en base64',
+      })
+      .optional(),
+  ),
+
   // ─── Limitation de débit (valeurs par défaut : rate-limit.constants.ts) ───
   RATE_LIMIT_DEFAULT_PER_MINUTE: positiveIntFromEnv(
     RATE_LIMIT_DEFAULTS.DEFAULT_PER_MINUTE,
