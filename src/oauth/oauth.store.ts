@@ -70,15 +70,16 @@ export class OAuthStore {
   }
 
   async saveClient(id: string, client: OAuthClient): Promise<void> {
-    await this.putJson(key.client(id), client, OAUTH_TTL.CLIENT);
+    await this.putJson(key.client(id), client, OAUTH_TTL.CLIENT_PENDING);
   }
 
-  /** Lit un client et prolonge sa durée de vie : un client utilisé reste. */
   async getClient(id: string): Promise<OAuthClient | null> {
-    const k = key.client(id);
-    const client = OAuthStore.parse<OAuthClient>(await this.redis.get(k));
-    if (client) await this.redis.expire(k, OAUTH_TTL.CLIENT);
-    return client;
+    return OAuthStore.parse<OAuthClient>(await this.redis.get(key.client(id)));
+  }
+
+  /** Un consentement a abouti : le client vit désormais `OAUTH_TTL.CLIENT`. */
+  async touchClient(id: string): Promise<void> {
+    await this.redis.expire(key.client(id), OAUTH_TTL.CLIENT);
   }
 
   async saveRequest(id: string, request: PendingRequest): Promise<void> {

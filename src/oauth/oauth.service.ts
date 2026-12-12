@@ -1,5 +1,10 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ApiKeysService } from '../api-keys';
+import { API_KEY_NO_PERMISSION_MESSAGE } from '../api-keys/api-keys.constants';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   ACCESS_TOKEN_PREFIX,
@@ -16,6 +21,7 @@ import { randomToken, seal, unseal, verifyPkceS256 } from './oauth.crypto';
 import {
   isAcceptableRedirectUri,
   isLoopbackRedirect,
+  isVerifiedClient,
   matchesRegisteredRedirect,
   withParams,
 } from './oauth-redirect';
@@ -44,6 +50,8 @@ export interface ConsentView {
   clientName: string;
   redirectHost: string;
   isLoopback: boolean;
+  /** Toutes les adresses de retour du client sont celles d'un éditeur connu. */
+  verifiedClient: boolean;
   requested: ConsentPermissions;
 }
 
@@ -245,6 +253,7 @@ export class OAuthService {
       clientName: client.clientName,
       redirectHost: new URL(request.redirectUri).host,
       isLoopback: isLoopbackRedirect(request.redirectUri),
+      verifiedClient: isVerifiedClient(client.redirectUris),
       requested: scopesToPermissions(request.scopes),
     };
   }
@@ -255,6 +264,14 @@ export class OAuthService {
     permissions: ConsentPermissions,
   ): Promise<{ redirectUrl: string }> {
     const key = this.requireEnabled();
+    // Avant de consommer la demande : sans permission, elle reste utilisable.
+    if (
+      !permissions.canRead &&
+      !permissions.canSend &&
+      !permissions.canManageDomains
+    ) {
+      throw new BadRequestException(API_KEY_NO_PERMISSION_MESSAGE);
+    }
     const request = await this.store.takeRequest(requestId);
     const client = request
       ? await this.store.getClient(request.clientId)
@@ -265,8 +282,6 @@ export class OAuthService {
       );
     }
 
-    // Lève une 400 lisible si aucune permission n'est cochée : la demande est
-    // alors consommée, l'utilisateur relance depuis son application.
     const created = await this.apiKeys.create(userId, {
       name: OAUTH_API_KEY_NAME(client.clientName),
       canRead: permissions.canRead,
@@ -274,6 +289,8 @@ export class OAuthService {
       canManageDomains: permissions.canManageDomains,
       purpose: 'MCP',
     });
+
+    await this.store.touchClient(request.clientId);
 
     const code = randomToken();
     await this.store.saveCode(code, {
@@ -387,7 +404,9 @@ export class OAuthService {
         'La clé liée à cette connexion a été révoquée.',
       );
     }
-    return this.issue(grant);
+    const tokens = await this.issue(grant);
+    await this.store.touchClient(grant.clientId);
+    return tokens;
   }
 
   private async issue(grant: Grant): Promise<TokenResponse> {

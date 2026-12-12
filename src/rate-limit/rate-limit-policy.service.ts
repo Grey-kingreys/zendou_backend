@@ -169,6 +169,21 @@ export function buildRateLimitPolicies(
       },
     },
 
+    // Enregistrement dynamique OAuth (V27) : route publique, comptée par IP.
+    [RATE_LIMIT_POLICY.OAUTH_REGISTER]: {
+      id: RATE_LIMIT_POLICY.OAUTH_REGISTER,
+      tracker: TRACKER_KIND.IP,
+      exempt: false,
+      windows: {
+        [RATE_LIMIT_WINDOW.HOUR]: perHour(
+          read(
+            'RATE_LIMIT_OAUTH_REGISTER_PER_HOUR',
+            RATE_LIMIT_DEFAULTS.OAUTH_REGISTER_PER_HOUR,
+          ),
+        ),
+      },
+    },
+
     [RATE_LIMIT_POLICY.DOMAIN_CHECK]: {
       id: RATE_LIMIT_POLICY.DOMAIN_CHECK,
       tracker: TRACKER_KIND.USER,

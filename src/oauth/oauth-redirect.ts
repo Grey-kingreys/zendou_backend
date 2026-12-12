@@ -1,4 +1,4 @@
-import { DCR_LIMITS } from './oauth.constants';
+import { DCR_LIMITS, VERIFIED_REDIRECT_HOSTS } from './oauth.constants';
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
@@ -16,6 +16,23 @@ export function isLoopbackRedirect(uri: string): boolean {
   return (
     url !== null && url.protocol === 'http:' && LOOPBACK_HOSTS.has(url.hostname)
   );
+}
+
+/**
+ * Client vérifié : chaque adresse de retour est `https://` vers un hôte exact
+ * de `VERIFIED_REDIRECT_HOSTS` (sans sous-domaine ni port), ou la boucle locale.
+ */
+export function isVerifiedClient(redirectUris: readonly string[]): boolean {
+  return redirectUris.every((uri) => {
+    if (isLoopbackRedirect(uri)) return true;
+    const url = parse(uri);
+    return (
+      url !== null &&
+      url.protocol === 'https:' &&
+      url.port === '' &&
+      VERIFIED_REDIRECT_HOSTS.includes(url.hostname)
+    );
+  });
 }
 
 /**

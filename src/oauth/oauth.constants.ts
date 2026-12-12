@@ -12,8 +12,10 @@ export const DEFAULT_MCP_PUBLIC_URL = 'https://api.zendou.app/mcp';
 
 /** Durées de vie, en secondes. */
 export const OAUTH_TTL = {
-  /** Client enregistré par DCR, prolongé à chaque autorisation. */
+  /** Client enregistré par DCR, une fois un consentement abouti (`touchClient`). */
   CLIENT: 180 * 24 * 3600,
+  /** Client enregistré par DCR tant qu'aucun consentement n'a abouti. */
+  CLIENT_PENDING: 24 * 3600,
   /** Demande d'autorisation en attente du consentement de l'utilisateur. */
   REQUEST: 10 * 60,
   /** Code d'autorisation, à usage unique. */
@@ -45,6 +47,12 @@ export const DCR_LIMITS = {
   MAX_URI_LENGTH: 2000,
   MAX_CLIENT_NAME_LENGTH: 100,
 } as const;
+
+/** Hôtes https dont l'adresse de retour marque un client comme vérifié. */
+export const VERIFIED_REDIRECT_HOSTS: readonly string[] = [
+  'claude.ai',
+  'claude.com',
+];
 
 /** Nom donné à la clé API créée lors d'un consentement. */
 export const OAUTH_API_KEY_NAME = (clientName: string): string =>

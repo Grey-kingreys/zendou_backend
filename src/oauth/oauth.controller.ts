@@ -9,6 +9,8 @@ import {
   Res,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
+import { RATE_LIMIT_POLICY } from '../rate-limit/rate-limit.constants';
+import { RateLimit } from '../rate-limit/rate-limit.decorator';
 import { OAuthError, OAuthService } from './oauth.service';
 
 /**
@@ -49,6 +51,7 @@ export class OAuthController {
   }
 
   @Post('register')
+  @RateLimit(RATE_LIMIT_POLICY.OAUTH_REGISTER)
   async register(@Req() req: Request, @Res() res: Response): Promise<void> {
     try {
       const client = await this.oauth.register(
