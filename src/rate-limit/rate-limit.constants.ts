@@ -57,6 +57,8 @@ export const RATE_LIMIT_POLICY = {
   EMAIL_SEND: 'email-send',
   /** `POST /v1/domains` (V25) */
   DOMAIN_CREATE: 'domain-create',
+  /** `POST /oauth/register` (V27), enregistrement dynamique de clients OAuth. */
+  OAUTH_REGISTER: 'oauth-register',
   /** `POST /v1/domains/:id/check` */
   DOMAIN_CHECK: 'domain-check',
   /** `GET /v1/domains/:id/dns-check` */
@@ -150,6 +152,11 @@ export const RATE_LIMIT_DEFAULTS = {
    * chez AWS ; compté par utilisateur, session ou clé confondues.
    */
   DOMAIN_CREATE_PER_HOUR: 10,
+  /**
+   * `RATE_LIMIT_OAUTH_REGISTER_PER_HOUR` (V27) - route publique qui écrit dans
+   * Redis ; compté par IP.
+   */
+  OAUTH_REGISTER_PER_HOUR: 10,
   /** `RATE_LIMIT_DOMAIN_CHECK_PER_HOUR` — chaque appel tape l'API AWS. */
   DOMAIN_CHECK_PER_HOUR: 10,
   /**

@@ -9,6 +9,7 @@ import {
   HUB_NOTIFICATIONS_PATH,
 } from './billing/hub/hub.constants';
 import { AllExceptionsFilter } from './common/http-exception.filter';
+import { OAUTH_UNPREFIXED_ROUTES } from './oauth/oauth.constants';
 import { DEFAULT_TRUST_PROXY_HOPS } from './rate-limit/rate-limit.constants';
 import { trustProxySetting } from './rate-limit/rate-limit.identity';
 
@@ -175,8 +176,12 @@ export function setupApp(
   // pile à l'attaquant ne sert qu'à lui.
   app.disable('x-powered-by');
 
+  // `mcp` hors préfixe : l'URL publique du serveur MCP distant est
+  // `https://api.zendou.app/mcp`, indépendante des versions de l'API REST.
+  // Même chose pour la découverte et les points d'entrée OAuth, dont les
+  // chemins sont fixés par les RFC 8414 et 9728 ou annoncés tels quels.
   app.setGlobalPrefix('v1', {
-    exclude: ['health'],
+    exclude: ['health', 'mcp', ...OAUTH_UNPREFIXED_ROUTES],
   });
 
   // Notifications du hub Djomy (V24) : la signature porte sur les octets
@@ -192,6 +197,11 @@ export function setupApp(
   // La limite Express par défaut (100 Ko) est en deçà des 500 Ko autorisés
   // pour `html`/`text` sur `POST /v1/emails`.
   app.useBodyParser('json', { limit: '2mb', type: JSON_BODY_TYPES });
+
+  // Le point d'entrée `/oauth/token` reçoit, comme l'exige la RFC 6749, du
+  // `application/x-www-form-urlencoded`. Petit plafond : aucun formulaire
+  // légitime de cette API n'est volumineux.
+  app.useBodyParser('urlencoded', { extended: false, limit: '16kb' });
 
   app.use(cookieParser());
 

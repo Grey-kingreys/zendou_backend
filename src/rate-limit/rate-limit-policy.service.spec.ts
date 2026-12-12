@@ -4,6 +4,7 @@ import { AuthController } from '../auth/auth.controller';
 import { GoogleAuthController } from '../auth/google-auth.controller';
 import { DomainsController } from '../domains/domains.controller';
 import { EmailsController } from '../emails/emails.controller';
+import { OAuthController } from '../oauth/oauth.controller';
 import { HealthController } from '../health/health.controller';
 import { CspReportController } from '../csp-report/csp-report.controller';
 import { SnsWebhookController } from '../sns-webhook/sns-webhook.controller';
@@ -124,6 +125,18 @@ describe('buildRateLimitPolicies', () => {
       limit: 10,
       ttl: HOUR_WINDOW_MS,
     });
+
+    expect(
+      policies[RATE_LIMIT_POLICY.OAUTH_REGISTER].windows[
+        RATE_LIMIT_WINDOW.HOUR
+      ],
+    ).toEqual({
+      limit: 10,
+      ttl: HOUR_WINDOW_MS,
+    });
+    expect(policies[RATE_LIMIT_POLICY.OAUTH_REGISTER].tracker).toBe(
+      TRACKER_KIND.IP,
+    );
 
     expect(
       policies[RATE_LIMIT_POLICY.SNS_WEBHOOK].windows[RATE_LIMIT_WINDOW.MINUTE],
@@ -268,6 +281,7 @@ describe('buildRateLimitPolicies', () => {
       'RATE_LIMIT_GOOGLE_AUTH_PER_MINUTE',
       'RATE_LIMIT_LOGIN_PER_HOUR',
       'RATE_LIMIT_LOGIN_PER_MINUTE',
+      'RATE_LIMIT_OAUTH_REGISTER_PER_HOUR',
       'RATE_LIMIT_REGISTER_PER_DAY',
       'RATE_LIMIT_REGISTER_PER_HOUR',
       'RATE_LIMIT_RESEND_CONFIRMATION_PER_HOUR',
@@ -301,6 +315,9 @@ describe('RateLimitPolicyService', () => {
     expect(
       resolver.policyFor(contextOf(DomainsController, 'dnsCheck')).id,
     ).toBe(RATE_LIMIT_POLICY.DNS_CHECK);
+    expect(resolver.policyFor(contextOf(OAuthController, 'register')).id).toBe(
+      RATE_LIMIT_POLICY.OAUTH_REGISTER,
+    );
     expect(
       resolver.policyFor(contextOf(SnsWebhookController, 'receive')).id,
     ).toBe(RATE_LIMIT_POLICY.SNS_WEBHOOK);
